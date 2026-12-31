@@ -98,3 +98,48 @@ for i in range(24):
     im.save(os.path.join(IMG, f"short_{i}.jpg"), "JPEG", quality=75)
 
 print("Generated crisp PNG icons + YouTube-style placeholders & 24FPS frames OK")
+
+
+# 5. Lock Permanent Matched Signing Keystore (APK + RPK) so future APK updates never break Interconnect
+import base64, shutil, subprocess
+
+PERMANENT_JKS_B64 = "/u3+7QAAAAIAAAABAAAAAQAIYmFuZHR1YmUAAAGizdgIAwAABQAwggT8MAwGCisGAQQBKgIRAQEEggTqutBoa7I/Yb5pGiHe3Q8l0olQXkET+QxaTdLCQ0jDR6vDBeSb/2PwyXZg7ED5GJE7iQ7/CqiqcwDf8an8U4XH9vbF4dcKfbcWgFR5Xb8rrrWn15c7x7eZ7c1KZSUHi0G+kelQPoVIaVgcvv+ZnAwQAz07e1Cfb9Urp1KGFSFtj7xMV5fiE3OgwqN5O+TWHNbaWbDDJPxsoGTmGjeaqfgc5+cQq/xIhKMhTE6s1SEsrkZKpDGpKswqw3j1mBC35FiZgvdm+pwHJiSr4qsqNEZIViId80e3+IOP2Zia3fJSdvQMzWzkCtapa3Lo+fmfMntcTaEerLdBcIxCUOESZoDKHBXRjiN8LhCoc0GQH+fn1HYy/n7hM2miBC7YeDUnuFEYf7vbyAN9rJb7LDuvzRTHEqCi84MOGBVeEZMTFUVWG21/U5MNnoivpqDFyBpJlt9WJRXRzbia3xvuwZlI4ZZiv3oeThnbv+ZnVc+WuHo1+AbuegATGs68E/hX3qomHYXYSM6oqIGnfrgyN+xR+kg1dlItDaaXYJkzWIL45UfHSlUdo403mr9cloLroW2J4VtUgyFF4AZHn57qxOlxiW+9ptKrbYbKv4cgtBKWtIj6Fj5Vdskb7+p9jFJHLDSoJihgsR3A/6CgSnHECexvx7BM7I1E+DcQQAPf94kvOxd5D1H2pUNGqgnt77FUqmEtz5njad+22H+OA/debFcjDSHARRkgaZzMQCZuGPMGhTyPdn9h7ouMozVMyhv3d84ElnTENT9ZPh26aZ1NnO7bwkiLe71L1qaIWq+m13X0EF7Jq7sVfhOZN4VeJ2p3Mn53YmBorvi/X7PTogFBfi7LtyI/ReiESC6GB3kzGAmIcAUb3GWvlrRtdOcBabJjQMYX3o/KJNBVFoaZ3ppwzKpr6tZGKAxiSHR2NCorl93sAxcQx/RhaeMd5CQB5+eC/F1BMM9w22D7nKq94ZLfbo2BB2+eMeyFfEEFQ5OmGdKeK2/XLpAM88B5fZXFKHZF3SruMEHT133c3jWI07UVaZWcAduszcUG0HAPgyLXahJBXQ8WUepe6kIJsB/gOv5Uj/qSEFAhuvQzs9XW3BEszfjpkEO01AQAGS+MKB87YaOpxCSg4Qq7ATMKVjshTOAe1j2gW76IBMi85cqgdThgI1oNuMEko85ejEYb3VK1mbGL6X9qWA3lZYqKCcKAqeZJjdMajPse3BqqdujLKwXEUC5uqiDEF235AdpXo5hYn6pn7UOz64/9Q+vBzhkLm0cH2s1vD74OzFA+VtsOk+XcLhlTQkJnYjGjiChMMBOPEBkCsbvvx7+X+m5nW62SP88CpdO6h3jd9uBwqHY6DKdVnlLgRyaDSaogyvI8ZWhuf0Bkz7p9tDF/lGV7hTUpZEiVfGc4j6M4WlVs7yME4UEbWmjF4v0xZQ4jY+k5tHiVdfXqxuYAIJzivyxa3yQezKFJ1RNc0Et8SqHlrT5ypeM4WdtIID1NHCA8eNTECs4LmvekI6Po7C+tWSlh9nDCO8W+OpukG3/NHeXA8toMSWmGf5k9xEBFSWReRrI0I2RIeo7p+p8bT4GWQKXyACRX/qD2UNrB5a/4EonVWiTuX9iI8ODe0bdwbDqW9ZpoMcVK2OhSwK2Sj9jemS7wm+VVNciFQDCqAUbRqVVm5fX8O09eOAAAAAEABVguNTA5AAADaTCCA2UwggJNoAMCAQICCBjkv1sI/A0yMA0GCSqGSIb3DQEBCwUAMGAxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIEwVTdGF0ZTENMAsGA1UEBxMEQ2l0eTERMA8GA1UEChMIQmFuZFR1YmUxDDAKBgNVBAsTA0RldjERMA8GA1UEAxMIQmFuZFR1YmUwIBcNMjYxMjMxMjA0MzM2WhgPMjA1NDA1MTgyMDQzMzZaMGAxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIEwVTdGF0ZTENMAsGA1UEBxMEQ2l0eTERMA8GA1UEChMIQmFuZFR1YmUxDDAKBgNVBAsTA0RldjERMA8GA1UEAxMIQmFuZFR1YmUwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDVZBSKjW1TvP+1Tic/jdDebBtSY7jdFieQitXUs5LeoyyUWOicyfH9zAm4PV1/jZzTXFDfk3r0Vv60cHlatjPe5D+J/HlslvVe2Q0JbawplDjXQ9yGYLz7dITJuu4uvbsowHEKRDXkJ6ZBJvast3NQg32apkwT/jiwILNgqg5O0hYbeSM6rTzYHKkEgd+trzIPcXVeO1gGZhMp14zqPbHrxYs4fmbydZzGsw8vujZw77Y9Z13EhOpvw36rQeBczHQred1XwhFCiTKCjIKNeH/LVOYm6whHbiu1opympMIAPfthvZqkOdq1RzN10DVa13LAYYqqr1MqCYm0SfWE//SnAgMBAAGjITAfMB0GA1UdDgQWBBSUOVa8dg2w5/gEXMLxEFciusVXFzANBgkqhkiG9w0BAQsFAAOCAQEAVlsmQlRRidcqstSBPL+AKRy49YxmT/wJyHr78V5jxKANoJo0muMoCrbvWAxG4i2yGyginO+4zJbVvjtTsejNrj1l+JPy347Mvdc3U26UqzUsKC3InH7wmJh4xr5HFs3y7xuY1YAtj2TJYIGPAZ7nJ+ucrWQlEeB574wTTgxojutx8/2FsUF6I/NUEevXhWXDyoUwEbPBZBf6mhtO11x3tSA9xFLFgYI4nlxQtAeWeOhFQ0Riwx5pIUX7skswJhyws2bvqWAlWn2Oh4bOTDKWNTvnrv345C9dgZiRQL7N5KORx7JIGYQfKGQTS9YmU8A1duuwWdKtPAxwGQrgXaCyrfAuB7dqlLcC6HKRZG1LrssHzz2d"
+
+def install_permanent_signing_keys():
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    jks_path = os.path.join(ROOT, "android-app", "app", "band-tube.jks")
+    p12_path = "/tmp/band-tube-perm.p12"
+    if os.path.isdir(os.path.dirname(jks_path)):
+        with open(jks_path, "wb") as f:
+            f.write(base64.b64decode(PERMANENT_JKS_B64))
+        if os.path.exists(p12_path):
+            os.remove(p12_path)
+        subprocess.run([
+            "keytool", "-importkeystore", "-noprompt",
+            "-srckeystore", jks_path,
+            "-destkeystore", p12_path,
+            "-srcstoretype", "JKS", "-deststoretype", "PKCS12",
+            "-srcstorepass", "bandtube123", "-deststorepass", "bandtube123",
+        ], check=True)
+        rel_dir = os.path.join(ROOT, "band-quickapp", "sign", "release")
+        dbg_dir = os.path.join(ROOT, "band-quickapp", "sign", "debug")
+        os.makedirs(rel_dir, exist_ok=True)
+        os.makedirs(dbg_dir, exist_ok=True)
+        rel_priv = os.path.join(rel_dir, "private.pem")
+        rel_cert = os.path.join(rel_dir, "certificate.pem")
+        p1 = subprocess.run(
+            ["openssl", "pkcs12", "-in", p12_path, "-nocerts", "-nodes", "-passin", "pass:bandtube123"],
+            capture_output=True, check=True
+        )
+        subprocess.run(["openssl", "pkey", "-out", rel_priv], input=p1.stdout, check=True)
+        p2 = subprocess.run(
+            ["openssl", "pkcs12", "-in", p12_path, "-clcerts", "-nokeys", "-passin", "pass:bandtube123"],
+            capture_output=True, check=True
+        )
+        subprocess.run(["openssl", "x509", "-out", rel_cert], input=p2.stdout, check=True)
+        shutil.copyfile(rel_priv, os.path.join(dbg_dir, "private.pem"))
+        shutil.copyfile(rel_cert, os.path.join(dbg_dir, "certificate.pem"))
+        os.remove(p12_path)
+        print("Installed permanent BandTube signing keys (APK + RPK) OK")
+
+install_permanent_signing_keys()
