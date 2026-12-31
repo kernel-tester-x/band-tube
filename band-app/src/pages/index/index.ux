@@ -1,0 +1,289 @@
+<template>
+  <div class="root">
+    <!-- Pill-safe YouTube Header -->
+    <div class="header">
+      <div class="brand-row">
+        <image class="yt-icon" src="/common/icons/yt_pill.png" />
+        <text class="brand-txt">YouTube</text>
+      </div>
+      <div class="dot {{connected ? 'dot-live' : 'dot-off'}}"></div>
+    </div>
+
+    <!-- Category Filter Chips -->
+    <div class="chips-row">
+      <div class="chip {{activeCat === 'All' ? 'chip-on' : ''}}" onclick="selectCat('All')">
+        <text class="chip-txt {{activeCat === 'All' ? 'chip-txt-on' : ''}}">All</text>
+      </div>
+      <div class="chip {{activeCat === 'Music' ? 'chip-on' : ''}}" onclick="selectCat('Music')">
+        <text class="chip-txt {{activeCat === 'Music' ? 'chip-txt-on' : ''}}">Music</text>
+      </div>
+      <div class="chip {{activeCat === 'Gaming' ? 'chip-on' : ''}}" onclick="selectCat('Gaming')">
+        <text class="chip-txt {{activeCat === 'Gaming' ? 'chip-txt-on' : ''}}">Gaming</text>
+      </div>
+    </div>
+
+    <!-- Real YouTube Video Feed (uses integer idx so Vela QuickApp always resolves tapped item!) -->
+    <scroll class="feed" scroll-y="true">
+      <div class="video-card" for="(idx, item) in feed" data-idx="{{idx}}" onclick="openVideo(idx)">
+        <div class="thumb-wrap">
+          <image class="thumb-img" src="{{item.thumb}}" alt="blank" />
+          <div class="dur-badge" if="{{item.duration}}">
+            <text class="dur-txt">{{item.duration}}</text>
+          </div>
+        </div>
+        <text class="v-title">{{item.title}}</text>
+        <text class="v-meta">{{item.channel}}</text>
+      </div>
+
+      <div class="sync-pill" onclick="loadMore">
+        <text class="sync-txt">{{connected ? 'Load More' : 'Connect Phone'}}</text>
+      </div>
+    </scroll>
+
+    <!-- Bottom Pill-Safe Navigation Bar (Home | Shorts) -->
+    <div class="bottom-nav">
+      <div class="nav-item" onclick="requestSync">
+        <image class="nav-ic" src="/common/icons/home.png" />
+        <text class="nav-lbl nav-on">Home</text>
+      </div>
+      <div class="nav-item" onclick="openShorts">
+        <image class="nav-ic" src="/common/icons/shorts.png" />
+        <text class="nav-lbl">Shorts</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import transport from '../../common/transport'
+
+export default {
+  private: {
+    connected: false,
+    activeCat: 'All',
+    feed: []
+  },
+  onInit() {
+    this.syncLocal()
+    this._unsub = transport.subscribe((type) => {
+      if (type === 'state' || type === 'feed') {
+        this.syncLocal()
+      }
+    })
+  },
+  onShow() {
+    this.syncLocal()
+    const now = Date.now()
+    if (now - (this._lastFeedReq || 0) > 5000) {
+      this._lastFeedReq = now
+      transport.sendCmd('GET_FEED')
+    }
+  },
+  onDestroy() {
+    if (this._unsub) this._unsub()
+  },
+  syncLocal() {
+    this.connected = transport.connected
+    this.feed = transport.feed.map((x) => Object.assign({}, x))
+  },
+  selectCat(cat) {
+    transport.haptic()
+    this.activeCat = cat
+    transport.sendCmd('FILTER', cat)
+  },
+  requestSync() {
+    transport.haptic()
+    transport.init()
+    transport.sendCmd('GET_FEED')
+  },
+  loadMore() {
+    transport.haptic()
+    if (!this.connected) {
+      transport.init()
+      transport.sendCmd('GET_FEED')
+    } else {
+      transport.sendCmd('MORE_FEED')
+    }
+  },
+  openShorts() {
+    transport.haptic()
+    transport.frameUri = '/common/img/thumb_placeholder.jpg'
+    transport.sendCmd('OPEN_SHORTS')
+    router.push({ uri: '/pages/shorts' })
+  },
+  openVideo(idxOrEvt) {
+    transport.haptic()
+    let idx = 0
+    if (typeof idxOrEvt === 'number') {
+      idx = idxOrEvt
+    } else if (typeof idxOrEvt === 'string') {
+      idx = parseInt(idxOrEvt, 10) || 0
+    } else if (idxOrEvt && idxOrEvt.target && idxOrEvt.target.attr) {
+      idx = parseInt(idxOrEvt.target.attr.dataIdx, 10) || 0
+    }
+    const item = this.feed[idx] || transport.feed[idx] || transport.feed[0]
+    if (!item || (item.demo && !this.connected)) {
+      transport.init()
+      transport.sendCmd('GET_FEED')
+      return
+    }
+    transport.nowPlaying = {
+      id: item.id || '',
+      title: item.title || 'YouTube Video',
+      channel: item.channel || 'YouTube',
+      playing: true,
+      currentTime: 0,
+      duration: 0,
+      demo: false
+    }
+    transport.frameUri = item.thumb || '/common/img/thumb_placeholder.jpg'
+    if (item.id) {
+      transport.sendCmd('OPEN', item.id)
+    }
+    router.push({
+      uri: '/pages/player',
+      params: { mode: 'live' }
+    })
+  }
+}
+</script>
+
+<style>
+.root {
+  width: 212px;
+  height: 520px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 46px;
+}
+.header {
+  width: 164px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.brand-row {
+  flex-direction: row;
+  align-items: center;
+}
+.yt-icon {
+  width: 26px;
+  height: 26px;
+  margin-right: 6px;
+}
+.brand-txt {
+  color: #FFFFFF;
+  font-size: 18px;
+  font-weight: bold;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+.dot-live { background-color: #30D158; }
+.dot-off { background-color: #FF9F0A; }
+.chips-row {
+  width: 192px;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.chip {
+  width: 60px;
+  height: 24px;
+  border-radius: 12px;
+  background-color: #1C1C1E;
+  justify-content: center;
+  align-items: center;
+}
+.chip-on { background-color: #FFFFFF; }
+.chip-txt { color: #FFFFFF; font-size: 11px; font-weight: bold; }
+.chip-txt-on { color: #000000; }
+.feed {
+  width: 196px;
+  height: 336px;
+  flex-direction: column;
+}
+.video-card {
+  width: 196px;
+  flex-direction: column;
+  margin-bottom: 14px;
+}
+.thumb-wrap {
+  width: 196px;
+  height: 110px;
+  border-radius: 12px;
+  background-color: #18181B;
+  overflow: hidden;
+  position: relative;
+}
+.thumb-img {
+  width: 196px;
+  height: 110px;
+  object-fit: cover;
+}
+.dur-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding-left: 6px;
+  padding-right: 6px;
+  height: 18px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.82);
+  justify-content: center;
+  align-items: center;
+}
+.dur-txt {
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: bold;
+}
+.v-title {
+  width: 192px;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: bold;
+  margin-top: 6px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.v-meta {
+  width: 192px;
+  color: #9E9E9E;
+  font-size: 11px;
+  margin-top: 2px;
+  lines: 1;
+}
+.sync-pill {
+  width: 180px;
+  height: 36px;
+  border-radius: 18px;
+  background-color: #1C1C1E;
+  justify-content: center;
+  align-items: center;
+  margin-left: 8px;
+  margin-bottom: 14px;
+}
+.sync-txt { color: #FFFFFF; font-size: 12px; font-weight: bold; }
+.bottom-nav {
+  width: 152px;
+  height: 50px;
+  flex-direction: row;
+  justify-content: space-around;
+  align-items: center;
+  margin-top: 4px;
+}
+.nav-item {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.nav-ic { width: 22px; height: 22px; }
+.nav-lbl { color: #8E8E93; font-size: 10px; margin-top: 2px; }
+.nav-on { color: #FFFFFF; font-weight: bold; }
+</style>
