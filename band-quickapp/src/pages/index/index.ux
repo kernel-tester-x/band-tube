@@ -1,41 +1,43 @@
 <template>
   <div class="root">
+    <!-- Pill-safe YouTube Header (inset cleanly below top curve) -->
     <div class="header">
       <div class="brand-row">
-        <div class="yt-badge"><text class="yt-tri">▶</text></div>
-        <text class="brand-txt">BandTube</text>
+        <image class="yt-icon" src="/common/icons/yt_pill.png" />
+        <text class="brand-txt">YouTube</text>
       </div>
-      <div class="status-pill {{connected ? 'pill-live' : 'pill-demo'}}">
-        <text class="status-txt">{{connected ? 'LIVE' : 'DEMO'}}</text>
-      </div>
+      <div class="dot {{connected ? 'dot-live' : 'dot-off'}}"></div>
     </div>
 
-    <div class="tab-row">
-      <div class="tab-btn {{tab === 'home' ? 'tab-active' : ''}}" onclick="setTab('home')">
-        <text class="tab-txt">Home</text>
-      </div>
-      <div class="tab-btn" onclick="openShorts">
-        <text class="tab-txt">Shorts</text>
-      </div>
-      <div class="tab-btn" onclick="openPlayer(null)">
-        <text class="tab-txt">Player</text>
-      </div>
-    </div>
-
+    <!-- Real YouTube Video Feed with 16:9 Thumbnails -->
     <scroll class="feed" scroll-y="true">
-      <div class="card" for="{{feed}}" onclick="openPlayer($item)">
-        <div class="card-top">
-          <text class="card-badge">{{$item.demo ? '24FPS DEMO' : 'LIVE YT'}}</text>
-          <text class="card-dur">{{$item.duration || 'YT'}}</text>
+      <div class="video-card" for="{{feed}}" onclick="openVideo($item)">
+        <div class="thumb-wrap">
+          <image class="thumb-img" src="{{$item.thumb}}" alt="blank" />
+          <div class="dur-badge" if="{{$item.duration}}">
+            <text class="dur-txt">{{$item.duration}}</text>
+          </div>
         </div>
-        <text class="card-title">{{$item.title}}</text>
-        <text class="card-ch">{{$item.channel}}</text>
+        <text class="v-title">{{$item.title}}</text>
+        <text class="v-meta">{{$item.channel}}</text>
       </div>
 
-      <div class="refresh-btn" onclick="requestSync">
-        <text class="refresh-txt">{{connected ? 'Sync Feed' : 'Retry Phone'}}</text>
+      <div class="sync-pill" onclick="requestSync">
+        <text class="sync-txt">{{connected ? 'Refresh Feed' : 'Connect Phone'}}</text>
       </div>
     </scroll>
+
+    <!-- Bottom Pill-Safe Navigation Bar (Home | Shorts) -->
+    <div class="bottom-nav">
+      <div class="nav-item" onclick="requestSync">
+        <image class="nav-ic" src="/common/icons/home.png" />
+        <text class="nav-lbl nav-on">Home</text>
+      </div>
+      <div class="nav-item" onclick="openShorts">
+        <image class="nav-ic" src="/common/icons/shorts.png" />
+        <text class="nav-lbl">Shorts</text>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -46,7 +48,6 @@ import transport from '../../common/transport'
 export default {
   private: {
     connected: false,
-    tab: 'home',
     feed: []
   },
   onInit() {
@@ -66,11 +67,7 @@ export default {
   },
   syncLocal() {
     this.connected = transport.connected
-    this.feed = transport.feed.slice(0, 8)
-  },
-  setTab(t) {
-    transport.haptic()
-    this.tab = t
+    this.feed = transport.feed.map((x) => Object.assign({}, x))
   },
   requestSync() {
     transport.haptic()
@@ -81,14 +78,25 @@ export default {
     transport.haptic()
     router.push({ uri: '/pages/shorts' })
   },
-  openPlayer(item) {
+  openVideo(item) {
     transport.haptic()
+    const isDemo = !!(item && item.demo && !this.connected)
     if (item && !item.demo && item.id) {
+      transport.nowPlaying = {
+        id: item.id,
+        title: item.title || 'YouTube Video',
+        channel: item.channel || 'YouTube',
+        playing: true,
+        currentTime: 0,
+        duration: 0,
+        demo: false
+      }
+      if (item.thumb) transport.frameUri = item.thumb
       transport.sendCmd('OPEN', item.id)
     }
     router.push({
       uri: '/pages/player',
-      params: { mode: item && item.demo ? 'demo' : (this.connected ? 'live' : 'demo') }
+      params: { mode: isDemo ? 'demo' : 'live' }
     })
   }
 }
@@ -101,11 +109,10 @@ export default {
   background-color: #000000;
   flex-direction: column;
   align-items: center;
-  padding-top: 38px;
-  padding-bottom: 36px;
+  padding-top: 46px;
 }
 .header {
-  width: 192px;
+  width: 164px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
@@ -115,75 +122,104 @@ export default {
   flex-direction: row;
   align-items: center;
 }
-.yt-badge {
-  width: 28px;
-  height: 20px;
-  border-radius: 6px;
-  background-color: #FF0000;
-  justify-content: center;
-  align-items: center;
+.yt-icon {
+  width: 26px;
+  height: 26px;
   margin-right: 6px;
 }
-.yt-tri { color: #FFFFFF; font-size: 11px; }
-.brand-txt { color: #FFFFFF; font-size: 17px; font-weight: bold; }
-.status-pill {
-  padding-left: 8px;
-  padding-right: 8px;
-  height: 20px;
-  border-radius: 10px;
+.brand-txt {
+  color: #FFFFFF;
+  font-size: 18px;
+  font-weight: bold;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+.dot-live { background-color: #30D158; }
+.dot-off { background-color: #FF9F0A; }
+.feed {
+  width: 196px;
+  height: 364px;
+  flex-direction: column;
+}
+.video-card {
+  width: 196px;
+  flex-direction: column;
+  margin-bottom: 14px;
+}
+.thumb-wrap {
+  width: 196px;
+  height: 110px;
+  border-radius: 12px;
+  background-color: #18181B;
+  overflow: hidden;
+  position: relative;
+}
+.thumb-img {
+  width: 196px;
+  height: 110px;
+  object-fit: cover;
+}
+.dur-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding-left: 6px;
+  padding-right: 6px;
+  height: 18px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.8);
   justify-content: center;
   align-items: center;
 }
-.pill-live { background-color: #1B5E20; }
-.pill-demo { background-color: #6D4C00; }
-.status-txt { color: #FFFFFF; font-size: 11px; font-weight: bold; }
-.tab-row {
-  width: 196px;
-  flex-direction: row;
-  justify-content: space-between;
-  margin-bottom: 10px;
+.dur-txt {
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: bold;
 }
-.tab-btn {
-  width: 62px;
-  height: 32px;
-  border-radius: 16px;
+.v-title {
+  width: 192px;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: bold;
+  margin-top: 6px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.v-meta {
+  width: 192px;
+  color: #9E9E9E;
+  font-size: 11px;
+  margin-top: 2px;
+  lines: 1;
+}
+.sync-pill {
+  width: 180px;
+  height: 38px;
+  border-radius: 19px;
   background-color: #1C1C1E;
   justify-content: center;
   align-items: center;
+  margin-left: 8px;
+  margin-bottom: 16px;
 }
-.tab-active { background-color: #FF0000; }
-.tab-txt { color: #FFFFFF; font-size: 13px; font-weight: bold; }
-.feed {
-  width: 196px;
-  height: 368px;
-  flex-direction: column;
-}
-.card {
-  width: 196px;
-  background-color: #161618;
-  border-radius: 16px;
-  padding: 12px;
-  margin-bottom: 10px;
-  flex-direction: column;
-}
-.card-top {
+.sync-txt { color: #FFFFFF; font-size: 13px; font-weight: bold; }
+.bottom-nav {
+  width: 152px;
+  height: 52px;
   flex-direction: row;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-.card-badge { color: #FF3B30; font-size: 11px; font-weight: bold; }
-.card-dur { color: #8E8E93; font-size: 11px; }
-.card-title { color: #FFFFFF; font-size: 14px; font-weight: bold; lines: 2; text-overflow: ellipsis; }
-.card-ch { color: #9E9E9E; font-size: 12px; margin-top: 3px; lines: 1; }
-.refresh-btn {
-  width: 196px;
-  height: 42px;
-  border-radius: 21px;
-  background-color: #242426;
-  justify-content: center;
+  justify-content: space-around;
   align-items: center;
-  margin-top: 4px;
-  margin-bottom: 24px;
+  margin-top: 6px;
 }
-.refresh-txt { color: #FFFFFF; font-size: 14px; }
+.nav-item {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.nav-ic { width: 22px; height: 22px; }
+.nav-lbl { color: #8E8E93; font-size: 10px; margin-top: 2px; }
+.nav-on { color: #FFFFFF; font-weight: bold; }
 </style>

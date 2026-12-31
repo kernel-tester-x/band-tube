@@ -1,17 +1,25 @@
 <template>
   <div class="root" ontouchstart="onTouchStart" ontouchend="onTouchEnd">
     <div class="portrait-wrap" if="{{!fullscreen}}">
+      <!-- Pill-safe top bar -->
       <div class="top-bar">
-        <div class="back-pill" onclick="goBack"><text class="back-txt">‹ Back</text></div>
-        <text class="mode-tag">{{isDemo ? '24FPS DEMO' : (connected ? 'LIVE' : 'OFFLINE')}}</text>
+        <div class="back-pill" onclick="goBack">
+          <image class="sm-ic" src="/common/icons/back.png" />
+          <text class="back-txt">YouTube</text>
+        </div>
+        <div class="live-dot {{isDemo ? 'dot-demo' : 'dot-live'}}"></div>
       </div>
 
+      <!-- 16:9 Live Video Viewport (Tap for Landscape Fullscreen) -->
       <div class="video-box" onclick="toggleFullscreen">
         <image-animator if="{{isDemo}}" id="demoAnim" class="video-img" images="{{demoFrames}}" duration="1s" iteration="infinite" />
         <image if="{{!isDemo}}" class="video-img" src="{{frameUri}}" alt="blank" />
-        <div class="fs-badge"><text class="fs-txt">⛶</text></div>
+        <div class="fs-badge">
+          <image class="xs-ic" src="/common/icons/fs.png" />
+        </div>
       </div>
 
+      <!-- Red Progress Bar -->
       <div class="prog-track">
         <div class="prog-fill" style="width: {{progressPx}}px;"></div>
       </div>
@@ -20,15 +28,24 @@
         <text class="time-txt">{{durLabel}}</text>
       </div>
 
+      <!-- Title & Channel -->
       <text class="title-txt">{{title}}</text>
       <text class="ch-txt">{{channel}}</text>
 
+      <!-- Crisp PNG Icon Playback Controls -->
       <div class="ctrl-row">
-        <div class="ctrl-sm" onclick="seekBack"><text class="ctrl-txt">-10</text></div>
-        <div class="ctrl-play" onclick="togglePlay"><text class="play-txt">{{playing ? '⏸' : '▶'}}</text></div>
-        <div class="ctrl-sm" onclick="seekFwd"><text class="ctrl-txt">+10</text></div>
+        <div class="ctrl-sm" onclick="seekBack">
+          <image class="btn-ic" src="/common/icons/prev.png" />
+        </div>
+        <div class="ctrl-play" onclick="togglePlay">
+          <image class="play-ic" src="{{playing ? '/common/icons/pause.png' : '/common/icons/play.png'}}" />
+        </div>
+        <div class="ctrl-sm" onclick="seekFwd">
+          <image class="btn-ic" src="/common/icons/next.png" />
+        </div>
       </div>
 
+      <!-- Volume + Next Pill Row -->
       <div class="ctrl-row2">
         <div class="ctrl-pill" onclick="volDown"><text class="pill-txt">Vol -</text></div>
         <div class="ctrl-pill" onclick="nextVideo"><text class="pill-txt">Next</text></div>
@@ -36,12 +53,17 @@
       </div>
     </div>
 
+    <!-- Landscape Fullscreen Mode (Rotated 90deg) -->
     <div class="fs-wrap" if="{{fullscreen}}" onclick="toggleFsControls">
       <image-animator if="{{isDemo}}" id="fsAnim" class="fs-img" images="{{demoFrames}}" duration="1s" iteration="infinite" />
       <image if="{{!isDemo}}" class="fs-img" src="{{frameUri}}" alt="blank" />
       <div class="fs-overlay" if="{{showFsControls}}">
-        <div class="fs-btn" onclick="togglePlay"><text class="fs-btn-txt">{{playing ? '⏸' : '▶'}}</text></div>
-        <div class="fs-btn fs-exit" onclick="toggleFullscreen"><text class="fs-btn-txt">✕</text></div>
+        <div class="fs-btn" onclick="togglePlay">
+          <image class="btn-ic" src="{{playing ? '/common/icons/pause.png' : '/common/icons/play.png'}}" />
+        </div>
+        <div class="fs-btn fs-exit" onclick="toggleFullscreen">
+          <image class="btn-ic" src="/common/icons/close.png" />
+        </div>
       </div>
     </div>
   </div>
@@ -60,9 +82,7 @@ function fmtTime(sec) {
 
 function buildDemoFrames() {
   const arr = []
-  for (let i = 0; i < 24; i++) {
-    arr.push({ src: `/common/img/demo_${i}.jpg` })
-  }
+  for (let i = 0; i < 24; i++) arr.push({ src: `/common/img/demo_${i}.jpg` })
   return arr
 }
 
@@ -76,30 +96,26 @@ export default {
     playing: true,
     fullscreen: false,
     showFsControls: true,
-    title: 'Mi Band 10 24 FPS Demo',
-    channel: 'BandTube',
+    title: 'Loading YouTube...',
+    channel: 'YouTube',
     curSec: 0,
-    durSec: 15,
+    durSec: 0,
     curLabel: '0:00',
-    durLabel: '0:15',
+    durLabel: '0:00',
     progressPx: 0,
-    frameUri: '/common/img/demo_0.jpg',
+    frameUri: '/common/img/thumb_placeholder.jpg',
     demoFrames: buildDemoFrames(),
     touchX: 0,
     touchY: 0
   },
   onInit() {
     this.connected = transport.connected
-    this.isDemo = (this.mode === 'demo' || !transport.connected)
+    this.isDemo = (this.mode === 'demo')
     this.syncState()
 
     this._unsub = transport.subscribe((type, payload) => {
       if (type === 'state') {
         this.connected = transport.connected
-        if (this.connected && this.mode !== 'demo') {
-          this.isDemo = false
-          transport.sendCmd('STREAM_ON')
-        }
       } else if (type === 'now' && !this.isDemo) {
         this.syncState()
       } else if (type === 'frame' && !this.isDemo && payload) {
@@ -110,14 +126,15 @@ export default {
     this._timer = setInterval(() => {
       if (this.isDemo && this.playing) {
         this.curSec = (this.curSec + 0.5) % 15
+        this.durSec = 15
         this.updateTimerUI()
       }
     }, 500)
   },
   onShow() {
-    if (!this.isDemo && this.connected) {
+    if (!this.isDemo) {
       transport.sendCmd('STREAM_ON')
-    } else if (this.isDemo && this.playing) {
+    } else if (this.playing) {
       this.startAnim()
     }
   },
@@ -148,8 +165,12 @@ export default {
       this.channel = np.channel || 'YouTube'
       this.playing = np.playing
       this.curSec = np.currentTime || 0
-      this.durSec = np.duration || 1
+      this.durSec = np.duration || 0
       if (transport.frameUri) this.frameUri = transport.frameUri
+    } else if (this.isDemo) {
+      this.title = 'BandTube Offline Preview'
+      this.channel = '24 FPS Demo'
+      this.durSec = 15
     }
     this.updateTimerUI()
   },
@@ -186,21 +207,11 @@ export default {
   },
   seekBack() {
     transport.haptic()
-    if (this.isDemo) {
-      this.curSec = Math.max(0, this.curSec - 3)
-      this.updateTimerUI()
-    } else {
-      transport.sendCmd('SEEK_BACK')
-    }
+    if (!this.isDemo) transport.sendCmd('SEEK_BACK')
   },
   seekFwd() {
     transport.haptic()
-    if (this.isDemo) {
-      this.curSec = (this.curSec + 3) % 15
-      this.updateTimerUI()
-    } else {
-      transport.sendCmd('SEEK_FWD')
-    }
+    if (!this.isDemo) transport.sendCmd('SEEK_FWD')
   },
   volUp() {
     transport.haptic()
@@ -237,33 +248,35 @@ export default {
 
 <style>
 .root { width: 212px; height: 520px; background-color: #000000; flex-direction: column; align-items: center; }
-.portrait-wrap { width: 212px; height: 520px; flex-direction: column; align-items: center; padding-top: 38px; }
-.top-bar { width: 192px; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.back-pill { padding-left: 10px; padding-right: 12px; height: 28px; border-radius: 14px; background-color: #1C1C1E; justify-content: center; align-items: center; }
-.back-txt { color: #FFFFFF; font-size: 13px; }
-.mode-tag { color: #FF3B30; font-size: 12px; font-weight: bold; }
-.video-box { width: 196px; height: 112px; border-radius: 12px; background-color: #111114; position: relative; overflow: hidden; justify-content: center; align-items: center; }
-.video-img { width: 196px; height: 112px; object-fit: cover; }
-.fs-badge { position: absolute; right: 6px; bottom: 6px; width: 26px; height: 26px; border-radius: 13px; background-color: rgba(0, 0, 0, 0.65); justify-content: center; align-items: center; }
-.fs-txt { color: #FFFFFF; font-size: 13px; }
+.portrait-wrap { width: 212px; height: 520px; flex-direction: column; align-items: center; padding-top: 46px; }
+.top-bar { width: 164px; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.back-pill { flex-direction: row; align-items: center; height: 28px; padding-right: 8px; }
+.sm-ic { width: 18px; height: 18px; margin-right: 4px; }
+.xs-ic { width: 14px; height: 14px; }
+.back-txt { color: #FFFFFF; font-size: 14px; font-weight: bold; }
+.live-dot { width: 10px; height: 10px; border-radius: 5px; }
+.dot-live { background-color: #30D158; }
+.dot-demo { background-color: #FF9F0A; }
+.video-box { width: 196px; height: 110px; border-radius: 12px; background-color: #141418; position: relative; overflow: hidden; justify-content: center; align-items: center; }
+.video-img { width: 196px; height: 110px; object-fit: cover; }
+.fs-badge { position: absolute; right: 6px; bottom: 6px; width: 26px; height: 26px; border-radius: 13px; background-color: rgba(0, 0, 0, 0.72); justify-content: center; align-items: center; }
 .prog-track { width: 196px; height: 4px; border-radius: 2px; background-color: #333336; margin-top: 8px; }
 .prog-fill { height: 4px; border-radius: 2px; background-color: #FF0000; }
 .time-row { width: 196px; flex-direction: row; justify-content: space-between; margin-top: 4px; }
 .time-txt { color: #8E8E93; font-size: 11px; }
-.title-txt { width: 192px; color: #FFFFFF; font-size: 15px; font-weight: bold; margin-top: 8px; lines: 2; text-overflow: ellipsis; }
+.title-txt { width: 192px; color: #FFFFFF; font-size: 14px; font-weight: bold; margin-top: 8px; lines: 2; text-overflow: ellipsis; }
 .ch-txt { width: 192px; color: #9E9E9E; font-size: 12px; margin-top: 3px; lines: 1; }
-.ctrl-row { width: 196px; flex-direction: row; justify-content: space-between; align-items: center; margin-top: 18px; }
-.ctrl-sm { width: 56px; height: 48px; border-radius: 24px; background-color: #1C1C1E; justify-content: center; align-items: center; }
-.ctrl-play { width: 68px; height: 54px; border-radius: 27px; background-color: #FF0000; justify-content: center; align-items: center; }
-.ctrl-txt { color: #FFFFFF; font-size: 15px; font-weight: bold; }
-.play-txt { color: #FFFFFF; font-size: 22px; font-weight: bold; }
-.ctrl-row2 { width: 196px; flex-direction: row; justify-content: space-between; margin-top: 14px; }
-.ctrl-pill { width: 60px; height: 42px; border-radius: 21px; background-color: #1C1C1E; justify-content: center; align-items: center; }
-.pill-txt { color: #FFFFFF; font-size: 13px; font-weight: bold; }
+.ctrl-row { width: 192px; flex-direction: row; justify-content: space-between; align-items: center; margin-top: 18px; }
+.ctrl-sm { width: 54px; height: 46px; border-radius: 23px; background-color: #1C1C1E; justify-content: center; align-items: center; }
+.ctrl-play { width: 64px; height: 54px; border-radius: 27px; background-color: #FF0000; justify-content: center; align-items: center; }
+.btn-ic { width: 22px; height: 22px; }
+.play-ic { width: 26px; height: 26px; }
+.ctrl-row2 { width: 192px; flex-direction: row; justify-content: space-between; margin-top: 14px; }
+.ctrl-pill { width: 58px; height: 40px; border-radius: 20px; background-color: #1C1C1E; justify-content: center; align-items: center; }
+.pill-txt { color: #FFFFFF; font-size: 12px; font-weight: bold; }
 .fs-wrap { width: 212px; height: 520px; background-color: #000000; justify-content: center; align-items: center; position: relative; }
-.fs-img { width: 440px; height: 212px; transform: rotate(90deg); object-fit: contain; }
-.fs-overlay { position: absolute; bottom: 48px; flex-direction: row; justify-content: center; align-items: center; }
-.fs-btn { width: 56px; height: 44px; border-radius: 22px; background-color: rgba(255, 0, 0, 0.85); justify-content: center; align-items: center; margin-left: 8px; margin-right: 8px; }
-.fs-exit { background-color: rgba(40, 40, 44, 0.85); }
-.fs-btn-txt { color: #FFFFFF; font-size: 18px; font-weight: bold; }
+.fs-img { width: 420px; height: 212px; transform: rotate(90deg); object-fit: contain; }
+.fs-overlay { position: absolute; bottom: 52px; flex-direction: row; justify-content: center; align-items: center; }
+.fs-btn { width: 54px; height: 44px; border-radius: 22px; background-color: rgba(255, 0, 0, 0.88); justify-content: center; align-items: center; margin-left: 8px; margin-right: 8px; }
+.fs-exit { background-color: rgba(40, 40, 44, 0.88); }
 </style>

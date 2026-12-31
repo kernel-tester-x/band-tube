@@ -4,8 +4,14 @@ import vibrator from '@system.vibrator'
 import { decodeBase64 } from './base64'
 
 const DEFAULT_DEMO_FEED = [
-  { id: 'demo_1', title: 'Mi Band 10 24 FPS Visualizer', channel: 'BandTube Offline', duration: '0:15', demo: true },
-  { id: 'demo_2', title: 'Capsule AMOLED Preview', channel: 'Offline Demo', duration: '0:15', demo: true }
+  {
+    id: 'demo_1',
+    title: 'Connect BandTube on phone for live YouTube',
+    channel: 'Offline Preview',
+    duration: '0:15',
+    thumb: '/common/img/thumb_placeholder.jpg',
+    demo: true
+  }
 ]
 
 class BandTubeTransport {
@@ -15,17 +21,19 @@ class BandTubeTransport {
     this.listeners = []
     this.feed = DEFAULT_DEMO_FEED.slice()
     this.nowPlaying = {
-      id: 'demo_1',
-      title: 'Mi Band 10 Demo Clip',
-      channel: 'BandTube Offline',
-      playing: true,
+      id: '',
+      title: 'Loading YouTube...',
+      channel: 'YouTube',
+      playing: false,
       currentTime: 0,
-      duration: 15,
-      demo: true
+      duration: 0,
+      demo: false
     }
-    this.frameUri = '/common/img/demo_0.jpg'
+    this.frameUri = '/common/img/thumb_placeholder.jpg'
     this.frameToggle = 0
     this.rxFrameId = null
+    this.rxTarget = 'frame'
+    this.rxThumbIdx = -1
     this.rxTotal = 0
     this.rxChunks = []
     this.rxCount = 0
@@ -111,15 +119,19 @@ class BandTubeTransport {
       return
     }
 
-    if (str.startsWith('FS|')) {
+    // Live video frame chunks: FS|id|total, FD|id|idx|b64, FE|id
+    // Home thumbnail chunks:   TS|thumbIdx|total, TD|thumbIdx|idx|b64, TE|thumbIdx
+    if (str.startsWith('FS|') || str.startsWith('TS|')) {
       const parts = str.split('|')
+      this.rxTarget = str.startsWith('TS|') ? 'thumb' : 'frame'
       this.rxFrameId = parts[1]
+      this.rxThumbIdx = this.rxTarget === 'thumb' ? (parseInt(parts[1], 10) || 0) : -1
       this.rxTotal = parseInt(parts[2], 10) || 0
       this.rxChunks = new Array(this.rxTotal)
       this.rxCount = 0
       return
     }
-    if (str.startsWith('FD|')) {
+    if (str.startsWith('FD|') || str.startsWith('TD|')) {
       const p1 = str.indexOf('|')
       const p2 = str.indexOf('|', p1 + 1)
       const p3 = str.indexOf('|', p2 + 1)
@@ -133,13 +145,18 @@ class BandTubeTransport {
       }
       return
     }
-    if (str.startsWith('FE|')) {
+    if (str.startsWith('FE|') || str.startsWith('TE|')) {
       const fid = str.slice(3)
+      const isThumb = str.startsWith('TE|')
       if (fid === this.rxFrameId && this.rxCount === this.rxTotal && this.rxTotal > 0) {
         const fullB64 = this.rxChunks.join('')
-        this.writeFrame(fid, fullB64)
+        if (isThumb) {
+          this.writeThumb(this.rxThumbIdx, fullB64)
+        } else {
+          this.writeFrame(fid, fullB64)
+        }
       } else {
-        this.sendCmd('FA', fid)
+        this.sendCmd(isThumb ? 'TA' : 'FA', fid)
       }
       return
     }
@@ -148,7 +165,20 @@ class BandTubeTransport {
       try {
         const obj = JSON.parse(str)
         if (obj.t === 'feed' && Array.isArray(obj.items)) {
-          this.feed = obj.items.length > 0 ? obj.items : DEFAULT_DEMO_FEED.slice()
+          if (obj.items.length > 0) {
+            this.feed = obj.items.map((it, idx) => ({
+              id: it.id || '',
+              title: it.title || 'YouTube Video',
+              channel: it.channel || 'YouTube',
+              duration: it.duration || '',
+              thumb: (this.feed[idx] && this.feed[idx].id === it.id && this.feed[idx].thumb)
+                ? this.feed[idx].thumb
+                : '/common/img/thumb_placeholder.jpg',
+              demo: false
+            }))
+          } else {
+            this.feed = DEFAULT_DEMO_FEED.slice()
+          }
           this.emit('feed')
         } else if (obj.t === 'now') {
           this.nowPlaying = {
@@ -163,6 +193,30 @@ class BandTubeTransport {
           this.emit('now')
         }
       } catch (e) {}
+    }
+  }
+
+  writeThumb(idx, b64) {
+    try {
+      const bytes = decodeBase64(b64)
+      const stamp = Date.now() % 1000
+      const uri = `internal://files/th_${idx}_${stamp}.jpg`
+      file.writeArrayBuffer({
+        uri,
+        buffer: bytes,
+        success: () => {
+          if (this.feed[idx]) {
+            this.feed[idx].thumb = uri
+            this.emit('feed')
+          }
+          this.sendCmd('TA', String(idx))
+        },
+        fail: () => {
+          this.sendCmd('TA', String(idx))
+        }
+      })
+    } catch (e) {
+      this.sendCmd('TA', String(idx))
     }
   }
 

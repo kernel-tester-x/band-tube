@@ -1,25 +1,28 @@
 <template>
   <div class="root">
     <div class="top-bar">
-      <div class="back-pill" onclick="goBack"><text class="back-txt">‹ Shorts</text></div>
-      <text class="fps-tag">24 FPS</text>
+      <div class="back-pill" onclick="goBack">
+        <image class="sm-ic" src="/common/icons/back.png" />
+        <text class="back-txt">Shorts</text>
+      </div>
     </div>
 
     <div class="stage" onclick="togglePlay">
       <image-animator id="shortAnim" class="short-img" images="{{shortFrames}}" duration="1s" iteration="infinite" />
       <div class="pause-pill" if="{{!playing}}">
-        <text class="pause-txt">▶ Paused</text>
+        <image class="sm-ic" src="/common/icons/play.png" />
       </div>
     </div>
 
     <div class="info-box">
-      <text class="short-title">#miband10 #bandtube</text>
-      <text class="short-sub">Smooth Native Shorts</text>
+      <text class="short-title">#miband10 #youtube</text>
+      <text class="short-sub">24 FPS Native Shorts</text>
     </div>
 
     <div class="action-row">
       <div class="act-btn {{liked ? 'act-liked' : ''}}" onclick="toggleLike">
-        <text class="act-txt">♥ {{likes}}</text>
+        <image class="xs-ic" src="/common/icons/heart.png" />
+        <text class="act-txt">{{likes}}</text>
       </div>
       <div class="act-btn {{subbed ? 'act-subbed' : ''}}" onclick="toggleSub">
         <text class="act-txt">{{subbed ? 'Subbed' : 'Subscribe'}}</text>
@@ -34,9 +37,7 @@ import transport from '../../common/transport'
 
 function buildShortFrames() {
   const arr = []
-  for (let i = 0; i < 24; i++) {
-    arr.push({ src: `/common/img/short_${i}.jpg` })
-  }
+  for (let i = 0; i < 24; i++) arr.push({ src: `/common/img/short_${i}.jpg` })
   return arr
 }
 
@@ -86,21 +87,21 @@ export default {
 </script>
 
 <style>
-.root { width: 212px; height: 520px; background-color: #000000; flex-direction: column; align-items: center; padding-top: 38px; }
-.top-bar { width: 192px; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.back-pill { padding-left: 12px; padding-right: 14px; height: 30px; border-radius: 15px; background-color: #1C1C1E; justify-content: center; align-items: center; }
-.back-txt { color: #FFFFFF; font-size: 14px; font-weight: bold; }
-.fps-tag { color: #FF3B30; font-size: 11px; font-weight: bold; }
-.stage { width: 184px; height: 256px; border-radius: 20px; background-color: #121216; overflow: hidden; justify-content: center; align-items: center; position: relative; }
+.root { width: 212px; height: 520px; background-color: #000000; flex-direction: column; align-items: center; padding-top: 46px; }
+.top-bar { width: 164px; flex-direction: row; justify-content: flex-start; align-items: center; margin-bottom: 10px; }
+.back-pill { flex-direction: row; align-items: center; height: 28px; }
+.sm-ic { width: 18px; height: 18px; margin-right: 4px; }
+.xs-ic { width: 14px; height: 14px; margin-right: 4px; }
+.back-txt { color: #FFFFFF; font-size: 15px; font-weight: bold; }
+.stage { width: 184px; height: 256px; border-radius: 18px; background-color: #121216; overflow: hidden; justify-content: center; align-items: center; position: relative; }
 .short-img { width: 184px; height: 256px; object-fit: cover; }
-.pause-pill { position: absolute; padding-left: 14px; padding-right: 14px; height: 36px; border-radius: 18px; background-color: rgba(0, 0, 0, 0.72); justify-content: center; align-items: center; }
-.pause-txt { color: #FFFFFF; font-size: 14px; font-weight: bold; }
+.pause-pill { position: absolute; width: 46px; height: 46px; border-radius: 23px; background-color: rgba(0, 0, 0, 0.72); justify-content: center; align-items: center; }
 .info-box { width: 184px; flex-direction: column; margin-top: 10px; }
 .short-title { color: #FFFFFF; font-size: 14px; font-weight: bold; }
 .short-sub { color: #9E9E9E; font-size: 12px; margin-top: 2px; }
-.action-row { width: 188px; flex-direction: row; justify-content: space-between; margin-top: 14px; }
-.act-btn { width: 90px; height: 40px; border-radius: 20px; background-color: #1C1C1E; justify-content: center; align-items: center; }
+.action-row { width: 184px; flex-direction: row; justify-content: space-between; margin-top: 14px; }
+.act-btn { width: 88px; height: 38px; border-radius: 19px; background-color: #1C1C1E; flex-direction: row; justify-content: center; align-items: center; }
 .act-liked { background-color: #FF0000; }
 .act-subbed { background-color: #2E7D32; }
-.act-txt { color: #FFFFFF; font-size: 13px; font-weight: bold; }
+.act-txt { color: #FFFFFF; font-size: 12px; font-weight: bold; }
 </style>
