@@ -101,7 +101,7 @@ class MainActivity : AppCompatActivity() {
         tvStatus.setOnClickListener {
             canvasTainted = !canvasTainted
             lastJpeg = null
-            tvStatus.text = if (canvasTainted) "v3.3 capture: PixelCopy" else "v3.3 capture: canvas"
+            tvStatus.text = if (canvasTainted) "v3.4 capture: PixelCopy" else "v3.4 capture: canvas"
             if (streamActive) { if (canvasTainted) capturePixelCopyFallback() else runJs(CAPTURE_JS) }
         }
         btnHaptic.text = "Muted"
@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
         bridge = InterconnectBridge(
             context = this,
             onStatus = { connected, text ->
-                tvStatus.text = "v3.3 | $text"
+                tvStatus.text = "v3.4 | $text"
                 if (connected) {
                     main.postDelayed({ syncFeedToBand(force = true) }, 500L)
                 }
@@ -176,7 +176,7 @@ class MainActivity : AppCompatActivity() {
         val cmd = o?.optString("c") ?: raw.substringBefore('|')
         val arg = o?.optString("a") ?: raw.substringAfter('|', "")
 
-        if (cmd != "FA" && cmd != "TA") tvStatus.text = "v3.3 | rx: $cmd"
+        if (cmd != "FA" && cmd != "TA") tvStatus.text = "v3.4 | rx: $cmd"
         when (cmd) {
             "HELLO", "GET_FEED" -> {
                 streamActive = false
@@ -731,7 +731,7 @@ class MainActivity : AppCompatActivity() {
         if (secs < 2.0) return
         val method = if (canvasTainted) "PixelCopy" else "canvas"
         val ack = if (statAcks > 0) statRtt / statAcks else 0L
-        tvStatus.text = String.format(java.util.Locale.US, "v3.3 %s | %.1f fps | %.1f KB/s | ack %d ms | lost %d",
+        tvStatus.text = String.format(java.util.Locale.US, "v3.4 %s | %.1f fps | %.1f KB/s | ack %d ms | lost %d",
             method, statAcks / secs, statBytes / 1024.0 / secs, ack, statLost)
         statAcks = 0; statBytes = 0; statRtt = 0L; statSince = now
     }

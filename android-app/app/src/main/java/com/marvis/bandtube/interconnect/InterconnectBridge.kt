@@ -249,14 +249,25 @@ class InterconnectBridge(
                 }
                 null
             }
+            val prevProxy = listenerProxy
             listenerProxy = proxy
+            try {
+                val rem1 = api.javaClass.methods.firstOrNull { it.name == "removeListener" && it.parameterTypes.size == 1 }
+                val rem2 = api.javaClass.methods.firstOrNull { it.name == "removeListener" && it.parameterTypes.size == 2 }
+                if (rem1 != null) rem1.invoke(api, nid)
+                else if (rem2 != null && prevProxy != null) rem2.invoke(api, nid, prevProxy)
+            } catch (_: Exception) {}
             val addM = api.javaClass.methods.firstOrNull { it.name == "addListener" && it.parameterTypes.size == 2 }
             if (addM != null) {
                 val task = addM.invoke(api, nid, proxy)
                 attachTask(task, onOk = {
                     postStatus(true, "Connected: $nodeName")
                 }, onErr = { err ->
-                    postStatus(false, "Listener failed: $err")
+                    if (err.contains("registered", ignoreCase = true)) {
+                        postStatus(true, "Connected: $nodeName")
+                    } else {
+                        postStatus(false, "Listener failed: $err")
+                    }
                 })
             } else {
                 postStatus(true, "Connected: $nodeName")
@@ -270,8 +281,10 @@ class InterconnectBridge(
         val nid = nodeId ?: return
         val api = messageApi ?: return
         try {
-            val remM = api.javaClass.methods.firstOrNull { it.name == "removeListener" && it.parameterTypes.size == 1 }
-            remM?.invoke(api, nid)
+            val rem1 = api.javaClass.methods.firstOrNull { it.name == "removeListener" && it.parameterTypes.size == 1 }
+            val rem2 = api.javaClass.methods.firstOrNull { it.name == "removeListener" && it.parameterTypes.size == 2 }
+            if (rem1 != null) rem1.invoke(api, nid)
+            else if (rem2 != null && listenerProxy != null) rem2.invoke(api, nid, listenerProxy)
         } catch (_: Exception) {}
     }
 

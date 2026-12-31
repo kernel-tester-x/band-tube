@@ -14,8 +14,6 @@ const DEFAULT_DEMO_FEED = [
   }
 ]
 
-const RING_SLOTS = 8
-
 class BandTubeTransport {
   constructor() {
     this.conn = null
@@ -47,14 +45,18 @@ class BandTubeTransport {
       play: true
     }
     this.frameUri = '/common/img/thumb_placeholder.jpg'
-    this.frameSlot = 0
-    this.thumbToggle = {}
+    this.sessionTag = String(Date.now() % 1000000)
+    this.frameSeq = 0
+    this.thumbSeq = 0
+    this.recentFrameUris = []
+    this.thumbUriByIdx = {}
     this.frameRx = { id: null, total: 0, chunks: [], count: 0 }
     this.thumbRx = { idx: -1, total: 0, chunks: [], count: 0 }
   }
 
   init() {
     if (this.conn) return
+    this.cleanupLegacyFiles()
     try {
       this.conn = interconnect.instance()
       this.conn.onopen = () => {
@@ -88,8 +90,33 @@ class BandTubeTransport {
     }
   }
 
+  cleanupLegacyFiles() {
+    try {
+      for (let i = 0; i < 8; i++) {
+        file.delete({ uri: `internal://files/vf_${i}.jpg`, success: () => {}, fail: () => {} })
+      }
+      file.list({
+        uri: 'internal://files',
+        success: (res) => {
+          const list = (res && res.fileList) || []
+          for (let i = 0; i < list.length; i++) {
+            const u = list[i] && list[i].uri
+            if (u && (u.indexOf('/f_') !== -1 || u.indexOf('/t_') !== -1 || u.indexOf('/th_') !== -1)) {
+              file.delete({ uri: u, success: () => {}, fail: () => {} })
+            }
+          }
+        },
+        fail: () => {}
+      })
+    } catch (e) {}
+  }
+
   destroy() {
     this.listeners = []
+    while (this.recentFrameUris.length > 0) {
+      const old = this.recentFrameUris.shift()
+      try { file.delete({ uri: old, success: () => {}, fail: () => {} }) } catch (e) {}
+    }
   }
 
   subscribe(fn) {
@@ -276,16 +303,20 @@ class BandTubeTransport {
   writeThumb(idx, b64) {
     try {
       const bytes = decodeBase64(b64)
-      const slot = this.thumbToggle[idx] ? 0 : 1
-      this.thumbToggle[idx] = slot
-      const uri = `internal://files/th_${idx}_${slot}.jpg`
+      const seq = ++this.thumbSeq
+      const uri = `internal://files/t_${this.sessionTag}_${idx}_${seq}.jpg`
+      const prevUri = this.thumbUriByIdx[idx]
       file.writeArrayBuffer({
         uri,
         buffer: bytes,
         success: () => {
+          this.thumbUriByIdx[idx] = uri
           if (this.feed[idx]) {
             this.feed[idx].thumb = uri
             this.emit('feed')
+          }
+          if (prevUri && prevUri !== uri) {
+            try { file.delete({ uri: prevUri, success: () => {}, fail: () => {} }) } catch (e) {}
           }
           this.sendCmd('TA', String(idx))
         },
@@ -301,14 +332,21 @@ class BandTubeTransport {
   writeFrame(fid, b64) {
     try {
       const bytes = decodeBase64(b64)
-      this.frameSlot = (this.frameSlot + 1) % RING_SLOTS
-      const uri = `internal://files/vf_${this.frameSlot}.jpg`
+      const seq = ++this.frameSeq
+      const uri = `internal://files/f_${this.sessionTag}_${seq}.jpg`
       file.writeArrayBuffer({
         uri,
         buffer: bytes,
         success: () => {
           this.frameUri = uri
           this.emit('frame', uri)
+          this.recentFrameUris.push(uri)
+          while (this.recentFrameUris.length > 2) {
+            const oldUri = this.recentFrameUris.shift()
+            if (oldUri && oldUri !== uri) {
+              try { file.delete({ uri: oldUri, success: () => {}, fail: () => {} }) } catch (e) {}
+            }
+          }
           this.sendCmd('FA', fid)
         },
         fail: () => {
