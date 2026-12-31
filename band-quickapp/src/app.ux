@@ -1,0 +1,12 @@
+<script>
+import transport from './common/transport'
+
+export default {
+  onCreate() {
+    transport.init()
+  },
+  onDestroy() {
+    transport.destroy()
+  }
+}
+</script>

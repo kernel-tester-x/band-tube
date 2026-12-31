@@ -1,0 +1,13 @@
+{
+  "name": "band-tube-quickapp",
+  "version": "1.0.0",
+  "description": "BandTube - YouTube Live Companion & 24 FPS Offline Demo for Mi Band 10",
+  "scripts": {
+    "build": "aiot-toolkit build",
+    "release": "aiot-toolkit release",
+    "watch": "aiot-toolkit watch"
+  },
+  "devDependencies": {
+    "@aiot-toolkit/cli": "^2.0.0"
+  }
+}

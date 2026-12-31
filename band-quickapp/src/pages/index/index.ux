@@ -1,0 +1,189 @@
+<template>
+  <div class="root">
+    <div class="header">
+      <div class="brand-row">
+        <div class="yt-badge"><text class="yt-tri">▶</text></div>
+        <text class="brand-txt">BandTube</text>
+      </div>
+      <div class="status-pill {{connected ? 'pill-live' : 'pill-demo'}}">
+        <text class="status-txt">{{connected ? 'LIVE' : 'DEMO'}}</text>
+      </div>
+    </div>
+
+    <div class="tab-row">
+      <div class="tab-btn {{tab === 'home' ? 'tab-active' : ''}}" onclick="setTab('home')">
+        <text class="tab-txt">Home</text>
+      </div>
+      <div class="tab-btn" onclick="openShorts">
+        <text class="tab-txt">Shorts</text>
+      </div>
+      <div class="tab-btn" onclick="openPlayer(null)">
+        <text class="tab-txt">Player</text>
+      </div>
+    </div>
+
+    <scroll class="feed" scroll-y="true">
+      <div class="card" for="{{feed}}" onclick="openPlayer($item)">
+        <div class="card-top">
+          <text class="card-badge">{{$item.demo ? '24FPS DEMO' : 'LIVE YT'}}</text>
+          <text class="card-dur">{{$item.duration || 'YT'}}</text>
+        </div>
+        <text class="card-title">{{$item.title}}</text>
+        <text class="card-ch">{{$item.channel}}</text>
+      </div>
+
+      <div class="refresh-btn" onclick="requestSync">
+        <text class="refresh-txt">{{connected ? 'Sync Feed' : 'Retry Phone'}}</text>
+      </div>
+    </scroll>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import transport from '../../common/transport'
+
+export default {
+  private: {
+    connected: false,
+    tab: 'home',
+    feed: []
+  },
+  onInit() {
+    this.syncLocal()
+    this._unsub = transport.subscribe((type) => {
+      if (type === 'state' || type === 'feed') {
+        this.syncLocal()
+      }
+    })
+  },
+  onShow() {
+    this.syncLocal()
+    transport.sendCmd('GET_FEED')
+  },
+  onDestroy() {
+    if (this._unsub) this._unsub()
+  },
+  syncLocal() {
+    this.connected = transport.connected
+    this.feed = transport.feed.slice(0, 8)
+  },
+  setTab(t) {
+    transport.haptic()
+    this.tab = t
+  },
+  requestSync() {
+    transport.haptic()
+    transport.init()
+    transport.sendCmd('GET_FEED')
+  },
+  openShorts() {
+    transport.haptic()
+    router.push({ uri: '/pages/shorts' })
+  },
+  openPlayer(item) {
+    transport.haptic()
+    if (item && !item.demo && item.id) {
+      transport.sendCmd('OPEN', item.id)
+    }
+    router.push({
+      uri: '/pages/player',
+      params: { mode: item && item.demo ? 'demo' : (this.connected ? 'live' : 'demo') }
+    })
+  }
+}
+</script>
+
+<style>
+.root {
+  width: 212px;
+  height: 520px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 38px;
+  padding-bottom: 36px;
+}
+.header {
+  width: 192px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.brand-row {
+  flex-direction: row;
+  align-items: center;
+}
+.yt-badge {
+  width: 28px;
+  height: 20px;
+  border-radius: 6px;
+  background-color: #FF0000;
+  justify-content: center;
+  align-items: center;
+  margin-right: 6px;
+}
+.yt-tri { color: #FFFFFF; font-size: 11px; }
+.brand-txt { color: #FFFFFF; font-size: 17px; font-weight: bold; }
+.status-pill {
+  padding-left: 8px;
+  padding-right: 8px;
+  height: 20px;
+  border-radius: 10px;
+  justify-content: center;
+  align-items: center;
+}
+.pill-live { background-color: #1B5E20; }
+.pill-demo { background-color: #6D4C00; }
+.status-txt { color: #FFFFFF; font-size: 11px; font-weight: bold; }
+.tab-row {
+  width: 196px;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.tab-btn {
+  width: 62px;
+  height: 32px;
+  border-radius: 16px;
+  background-color: #1C1C1E;
+  justify-content: center;
+  align-items: center;
+}
+.tab-active { background-color: #FF0000; }
+.tab-txt { color: #FFFFFF; font-size: 13px; font-weight: bold; }
+.feed {
+  width: 196px;
+  height: 368px;
+  flex-direction: column;
+}
+.card {
+  width: 196px;
+  background-color: #161618;
+  border-radius: 16px;
+  padding: 12px;
+  margin-bottom: 10px;
+  flex-direction: column;
+}
+.card-top {
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.card-badge { color: #FF3B30; font-size: 11px; font-weight: bold; }
+.card-dur { color: #8E8E93; font-size: 11px; }
+.card-title { color: #FFFFFF; font-size: 14px; font-weight: bold; lines: 2; text-overflow: ellipsis; }
+.card-ch { color: #9E9E9E; font-size: 12px; margin-top: 3px; lines: 1; }
+.refresh-btn {
+  width: 196px;
+  height: 42px;
+  border-radius: 21px;
+  background-color: #242426;
+  justify-content: center;
+  align-items: center;
+  margin-top: 4px;
+  margin-bottom: 24px;
+}
+.refresh-txt { color: #FFFFFF; font-size: 14px; }
+</style>
