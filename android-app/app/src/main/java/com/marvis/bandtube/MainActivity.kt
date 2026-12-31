@@ -42,11 +42,11 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile private var streamActive = false
     @Volatile private var streamMode = "video" // "video" (16:9) or "shorts" (9:16)
-    @Volatile private var awaitingAck = false
-    @Volatile private var beatSyncEnabled = false
     @Volatile private var mutedPlayback = true // Default muted for instant reliable autoplay on Band 10
-    private var lastAckTimeout = 0L
-    private var lastFrameLuma = 0
+    @Volatile private var fullscreen = false
+    @Volatile private var canvasTainted = false
+    private val inFlight = LinkedHashMap<String, Long>() // fid -> sentAt; main thread only
+    @Volatile private var pipeFull = false
     private var lastSentFeedIds = ""
     private var lastNowJson = ""
     private var lastShortJson = ""
@@ -69,9 +69,11 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         syncPlaybackState()
                     }
-                    if (!awaitingAck || now - lastAckTimeout > 2400L) {
-                        awaitingAck = false
-                        captureAndStreamFrame()
+                    expireFrames()
+                    if (canvasTainted) {
+                        capturePixelCopyFallback()
+                    } else {
+                        runJs(CAPTURE_JS)
                     }
                 }
             }
@@ -109,6 +111,7 @@ class MainActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         }
+        webView.addJavascriptInterface(FrameSink(), "BT")
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -156,9 +159,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleBandCommand(raw: String) {
-        val parts = raw.split("|", limit = 2)
-        val cmd = parts[0]
-        val arg = parts.getOrNull(1) ?: ""
+        val o = if (raw.startsWith("{")) runCatching { JSONObject(raw) }.getOrNull() else null
+        val cmd = o?.optString("c") ?: raw.substringBefore('|')
+        val arg = o?.optString("a") ?: raw.substringAfter('|', "")
 
         when (cmd) {
             "HELLO", "GET_FEED" -> {
@@ -198,21 +201,27 @@ class MainActivity : AppCompatActivity() {
             }
             "STREAM_ON" -> {
                 streamActive = true
-                awaitingAck = false
-                pendingThumbs.clear()
+                inFlight.clear()
+                pipeFull = false
                 sendingThumb = false
-                captureAndStreamFrame()
+                if (canvasTainted) capturePixelCopyFallback() else runJs(CAPTURE_JS)
             }
-            "STREAM_OFF" -> {
+            "STREAM_OFF", "STOP_STREAM" -> {
                 streamActive = false
                 bridge.clearPendingFrames()
+                pumpNextThumbnail()
             }
             "FA" -> {
-                awaitingAck = false
-                if (streamActive && bridge.isConnected()) {
-                    main.postDelayed({ captureAndStreamFrame() }, 20L)
+                if (inFlight.containsKey(arg)) {
+                    val it = inFlight.keys.iterator()
+                    while (it.hasNext()) { val k = it.next(); it.remove(); if (k == arg) break }
+                }
+                expireFrames()
+                if (canvasTainted && streamActive && !pipeFull) {
+                    main.postDelayed({ capturePixelCopyFallback() }, 20L)
                 }
             }
+            "FS", "FULLSCREEN" -> fullscreen = arg == "1"
             "TA" -> {
                 sendingThumb = false
                 pumpNextThumbnail()
@@ -221,33 +230,44 @@ class MainActivity : AppCompatActivity() {
                 if (arg.isNotEmpty()) {
                     streamMode = "video"
                     streamActive = true
-                    awaitingAck = false
-                    pendingThumbs.clear()
+                    inFlight.clear()
+                    pipeFull = false
                     sendingThumb = false
                     bridge.clearPendingFrames()
                     lastNowJson = ""
                     webView.loadUrl("https://m.youtube.com/watch?v=$arg")
                     pushVideoThumbAsFirstFrame(arg)
-                    main.postDelayed({ ensureVideoPlaying(); syncPlaybackState() }, 1400L)
-                    main.postDelayed({ ensureVideoPlaying(); syncPlaybackState() }, 2800L)
+                    main.postDelayed({ ensureVideoPlaying(); syncPlaybackState(); scrapeWatchDetails() }, 1500L)
+                    main.postDelayed({ ensureVideoPlaying(); syncPlaybackState(); scrapeWatchDetails() }, 3000L)
                 }
+            }
+            "GET_DETAILS" -> scrapeWatchDetails()
+            "LIKE" -> {
+                runJs("(function(){var b=document.querySelector('like-button-view-model button,[aria-label*=\"like this video\" i]');if(b)b.click();})();")
+            }
+            "DISLIKE", "SHORTS_DISLIKE" -> {
+                runJs("(function(){var b=document.querySelector('dislike-button-view-model button,[aria-label*=\"Dislike\" i]');if(b)b.click();})();")
+            }
+            "SUB" -> {
+                runJs("(function(){var b=document.querySelector('ytm-subscribe-button-renderer button,[aria-label*=\"Subscribe\" i]');if(b)b.click();})();")
             }
             "OPEN_SHORTS" -> {
                 streamMode = "shorts"
                 streamActive = true
-                awaitingAck = false
-                pendingThumbs.clear()
+                inFlight.clear()
+                pipeFull = false
                 sendingThumb = false
                 bridge.clearPendingFrames()
                 lastShortJson = ""
                 webView.loadUrl("https://m.youtube.com/shorts")
-                main.postDelayed({ ensureVideoPlaying(); syncShortsState(); captureAndStreamFrame() }, 1600L)
+                main.postDelayed({ ensureVideoPlaying(); syncShortsState(); if (canvasTainted) capturePixelCopyFallback() else runJs(CAPTURE_JS) }, 1600L)
                 main.postDelayed({ ensureVideoPlaying(); syncShortsState() }, 3000L)
             }
             "SHORTS_NEXT" -> {
                 streamMode = "shorts"
                 streamActive = true
-                awaitingAck = false
+                inFlight.clear()
+                pipeFull = false
                 bridge.clearPendingFrames()
                 lastShortJson = ""
                 runJs("""
@@ -260,12 +280,13 @@ class MainActivity : AppCompatActivity() {
                       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', keyCode: 40, bubbles: true }));
                     })();
                 """.trimIndent())
-                main.postDelayed({ ensureVideoPlaying(); syncShortsState(); captureAndStreamFrame() }, 700L)
+                main.postDelayed({ ensureVideoPlaying(); syncShortsState(); if (canvasTainted) capturePixelCopyFallback() else runJs(CAPTURE_JS) }, 700L)
             }
             "SHORTS_PREV" -> {
                 streamMode = "shorts"
                 streamActive = true
-                awaitingAck = false
+                inFlight.clear()
+                pipeFull = false
                 bridge.clearPendingFrames()
                 lastShortJson = ""
                 runJs("""
@@ -278,7 +299,7 @@ class MainActivity : AppCompatActivity() {
                       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', keyCode: 38, bubbles: true }));
                     })();
                 """.trimIndent())
-                main.postDelayed({ ensureVideoPlaying(); syncShortsState(); captureAndStreamFrame() }, 700L)
+                main.postDelayed({ ensureVideoPlaying(); syncShortsState(); if (canvasTainted) capturePixelCopyFallback() else runJs(CAPTURE_JS) }, 700L)
             }
             "SHORTS_LIKE" -> {
                 runJs("""
@@ -310,6 +331,7 @@ class MainActivity : AppCompatActivity() {
                   if (best) { if (best.paused) best.play().catch(function(){}); else best.pause(); }
                 })();
             """.trimIndent())
+            "SEEK" -> { val d = arg.toIntOrNull() ?: 0; runJs("var v=document.querySelector('video');if(v){v.currentTime=Math.max(0,Math.min(v.duration||9999,v.currentTime+($d)));}") }
             "SEEK_BACK" -> runJs("var v=document.querySelector('video');if(v){v.currentTime=Math.max(0,v.currentTime-10);}")
             "SEEK_FWD" -> runJs("var v=document.querySelector('video');if(v){v.currentTime=Math.min(v.duration||9999,v.currentTime+10);}")
             "NEXT" -> {
@@ -485,7 +507,7 @@ class MainActivity : AppCompatActivity() {
             val jpeg = downloadThumbJpeg(vid, 144, 81, 34)
             main.post {
                 if (jpeg != null && bridge.isConnected() && !streamActive) {
-                    sendThumbChunks(idx, jpeg)
+                    sendThumb(idx, jpeg)
                 } else {
                     sendingThumb = false
                     pumpNextThumbnail()
@@ -499,7 +521,7 @@ class MainActivity : AppCompatActivity() {
             val jpeg = downloadThumbJpeg(vid, 144, 81, 38)
             main.post {
                 if (jpeg != null && bridge.isConnected() && streamActive && streamMode == "video") {
-                    sendFrameChunks(jpeg)
+                    sendFrame(jpeg)
                 }
             }
         }
@@ -524,12 +546,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun captureAndStreamFrame() {
-        if (webView.width <= 0 || webView.height <= 0 || awaitingAck || !streamActive) return
+    /** Called from page JS on a WebView background thread. */
+    inner class FrameSink {
+        @android.webkit.JavascriptInterface
+        fun spec(): String = when {
+            !streamActive || pipeFull || canvasTainted -> ""
+            streamMode == "shorts" -> "72,176,0"
+            fullscreen -> "72,128,1"
+            else -> "128,72,0"
+        }
+
+        @android.webkit.JavascriptInterface
+        fun frame(b64: String) {
+            main.post { if (streamActive) sendFrame(Base64.decode(b64, Base64.DEFAULT)) }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun tainted() {
+            if (!canvasTainted) {
+                canvasTainted = true
+                android.util.Log.w("BandTubeFrame", "Canvas tainted by CORS; switching to PixelCopy fallback")
+                main.post { if (streamActive) capturePixelCopyFallback() }
+            }
+        }
+    }
+
+    private fun capturePixelCopyFallback() {
+        expireFrames()
+        if (webView.width <= 0 || webView.height <= 0 || pipeFull || !streamActive) return
         val rectJs = """
             (function(){
-              var vs = document.querySelectorAll('video');
-              var best = null, bestVis = -1;
+              var vs = document.querySelectorAll('video'), best = null, bestVis = -1;
               for (var i=0;i<vs.length;i++){
                 var r = vs[i].getBoundingClientRect();
                 var vis = Math.max(0, Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0));
@@ -537,54 +584,45 @@ class MainActivity : AppCompatActivity() {
               }
               if (!best) return 'null';
               var r = best.getBoundingClientRect();
-              return JSON.stringify({
-                x: r.left, y: r.top, w: r.width, h: r.height,
-                vw: window.innerWidth, ready: best.readyState, vwPx: best.videoWidth
-              });
+              return JSON.stringify({x:r.left,y:r.top,w:r.width,h:r.height,vw:window.innerWidth,ready:best.readyState,vwPx:best.videoWidth});
             })();
         """.trimIndent()
         webView.evaluateJavascript(rectJs) { raw ->
-            if (!streamActive || awaitingAck) return@evaluateJavascript
+            if (!streamActive || pipeFull) return@evaluateJavascript
             val unq = unquoteJs(raw)
             if (unq == null || !unq.startsWith("{")) return@evaluateJavascript
             try {
                 val o = JSONObject(unq)
                 if (o.optInt("ready", 0) < 2 || o.optInt("vwPx", 0) <= 0) return@evaluateJavascript
-
                 val loc = IntArray(2)
                 webView.getLocationInWindow(loc)
                 val vw = o.optDouble("vw", 0.0)
                 val w = o.optDouble("w", 0.0)
                 val h = o.optDouble("h", 0.0)
                 if (vw <= 0 || w < 40 || h < 40) return@evaluateJavascript
-
                 val scale = webView.width / vw
                 val rx = (loc[0] + (o.optDouble("x", 0.0) * scale).toInt()).coerceIn(loc[0], loc[0] + webView.width - 32)
                 val ry = (loc[1] + (o.optDouble("y", 0.0) * scale).toInt()).coerceIn(loc[1], loc[1] + webView.height - 32)
                 val rw = (w * scale).toInt().coerceIn(32, (loc[0] + webView.width) - rx)
                 val rh = (h * scale).toInt().coerceIn(32, (loc[1] + webView.height) - ry)
                 if (rw < 32 || rh < 32) return@evaluateJavascript
-
-                val targetW = if (streamMode == "shorts") 108 else 128
-                val targetH = if (streamMode == "shorts") 176 else 72
-                val quality = if (streamMode == "shorts") 30 else 32
-
-                val rect = Rect(rx, ry, rx + rw, ry + rh)
+                val targetW = if (streamMode == "shorts") 72 else if (fullscreen) 72 else 128
+                val targetH = if (streamMode == "shorts") 176 else if (fullscreen) 128 else 72
                 val rawBmp = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
-                PixelCopy.request(window, rect, rawBmp, { code ->
+                PixelCopy.request(window, Rect(rx, ry, rx + rw, ry + rh), rawBmp, { code ->
                     if (code == PixelCopy.SUCCESS && streamActive) {
-                        val small = Bitmap.createScaledBitmap(rawBmp, targetW, targetH, true)
+                        var scaled = Bitmap.createScaledBitmap(rawBmp, if (fullscreen && streamMode != "shorts") targetH else targetW, if (fullscreen && streamMode != "shorts") targetW else targetH, true)
                         rawBmp.recycle()
-                        if (beatSyncEnabled) {
-                            val c = small.getPixel(targetW / 2, targetH / 2)
-                            val luma = (((c shr 16) and 0xff) + ((c shr 8) and 0xff) + (c and 0xff)) / 3
-                            if (kotlin.math.abs(luma - lastFrameLuma) > 48) bridge.send("HAPTIC")
-                            lastFrameLuma = luma
+                        if (fullscreen && streamMode != "shorts") {
+                            val m = android.graphics.Matrix().apply { postRotate(90f) }
+                            val rot = Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, m, true)
+                            scaled.recycle()
+                            scaled = rot
                         }
                         val baos = ByteArrayOutputStream()
-                        small.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-                        small.recycle()
-                        sendFrameChunks(baos.toByteArray())
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 34, baos)
+                        scaled.recycle()
+                        sendFrame(baos.toByteArray())
                     } else {
                         rawBmp.recycle()
                     }
@@ -593,33 +631,105 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun sendThumbChunks(idx: Int, jpeg: ByteArray) {
-        val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
-        val chunkSize = 1000
-        val total = (b64.length + chunkSize - 1) / chunkSize
-        bridge.send("TS|$idx|$total", isFrameChunk = true)
-        for (i in 0 until total) {
-            val start = i * chunkSize
-            val end = (start + chunkSize).coerceAtMost(b64.length)
-            bridge.send("TD|$idx|$i|${b64.substring(start, end)}", isFrameChunk = true)
+    private fun scrapeWatchDetails() {
+        val js = """
+            (function(){
+              var dEl = document.querySelector('ytm-expandable-video-description-body-renderer, .slim-video-metadata-section-modern, [id*="description"]');
+              var desc = dEl ? (dEl.innerText || '').trim().slice(0, 260) : '';
+              var vEl = document.querySelector('.slim-video-information-subtitle, [aria-label*="views" i]');
+              var views = vEl ? (vEl.innerText || '').trim().slice(0, 32) : '';
+              var lEl = document.querySelector('like-button-view-model button, [aria-label*="like this video" i]');
+              var likes = lEl ? ((lEl.innerText || '').trim().slice(0, 14) || 'Like') : 'Like';
+              var cEls = document.querySelectorAll('ytm-comment-renderer, .comment-text');
+              var comms = [];
+              for (var i=0; i<cEls.length && comms.length<4; i++) {
+                var txt = (cEls[i].innerText || '').replace(/\s+/g, ' ').trim();
+                if (txt.length > 4) comms.push(txt.slice(0, 90));
+              }
+              return JSON.stringify({t:'details', desc:desc, views:views, likes:likes, comments:comms});
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js) { raw ->
+            val unq = unquoteJs(raw)
+            if (unq != null && unq.startsWith("{")) {
+                bridge.send(unq)
+            }
         }
-        bridge.send("TE|$idx", isFrameChunk = true)
     }
 
-    private fun sendFrameChunks(jpeg: ByteArray) {
-        val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
-        val chunkSize = 1000
-        val total = (b64.length + chunkSize - 1) / chunkSize
-        val fid = frameSeq.incrementAndGet().toString()
-        awaitingAck = true
-        lastAckTimeout = System.currentTimeMillis()
-        bridge.send("FS|$fid|$total", isFrameChunk = true)
-        for (i in 0 until total) {
-            val start = i * chunkSize
-            val end = (start + chunkSize).coerceAtMost(b64.length)
-            bridge.send("FD|$fid|$i|${b64.substring(start, end)}", isFrameChunk = true)
+    private fun expireFrames() {
+        val now = System.currentTimeMillis()
+        inFlight.values.removeAll { now - it > 1500L }
+        pipeFull = inFlight.size >= WINDOW
+    }
+
+    private fun stripApp(j: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(j.size)
+        out.write(j, 0, 2)
+        var i = 2
+        while (i + 4 <= j.size && j[i] == 0xFF.toByte()) {
+            val m = j[i + 1].toInt() and 0xFF
+            if (m == 0xDA) break
+            val len = ((j[i + 2].toInt() and 0xFF) shl 8) or (j[i + 3].toInt() and 0xFF)
+            if (i + 2 + len > j.size) break
+            if (m !in 0xE1..0xEF) out.write(j, i, len + 2)
+            i += len + 2
         }
-        bridge.send("FE|$fid", isFrameChunk = true)
+        out.write(j, i, j.size - i)
+        return out.toByteArray()
+    }
+
+    private fun sendFrame(jpeg: ByteArray) {
+        expireFrames()
+        if (pipeFull) return
+        val small = stripApp(jpeg)
+        val fid = frameSeq.incrementAndGet().toString()
+        val msg = "V|$fid|" + Base64.encodeToString(small, Base64.NO_WRAP)
+        if (bridge.send(msg, isFrameChunk = true)) {
+            inFlight[fid] = System.currentTimeMillis()
+            pipeFull = inFlight.size >= WINDOW
+            android.util.Log.d("BandTubeFrame", "fid=$fid jpeg=${jpeg.size} sent=${msg.length}")
+        }
+    }
+
+    private fun sendThumb(idx: Int, jpeg: ByteArray) {
+        bridge.send("T|$idx|" + Base64.encodeToString(stripApp(jpeg), Base64.NO_WRAP), isFrameChunk = true)
+    }
+
+    companion object {
+        private const val WINDOW = 2
+
+        private val CAPTURE_JS = """
+            (function(){
+              if (window.__bt) return;
+              var c = document.createElement('canvas'), x = c.getContext('2d');
+              window.__bt = setInterval(function(){
+                var s = BT.spec(); if (!s) return;
+                var vs = document.querySelectorAll('video'), v = null, most = 0;
+                for (var i = 0; i < vs.length; i++) {
+                  var r = vs[i].getBoundingClientRect();
+                  var vis = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+                  if (vis > most && r.width > 40) { most = vis; v = vs[i]; }
+                }
+                if (!v || v.readyState < 2 || !v.videoWidth) return;
+                var p = s.split(','), w = +p[0], h = +p[1], rot = p[2] === '1';
+                var dw = rot ? h : w, dh = rot ? w : h;
+                var k = Math.max(dw / v.videoWidth, dh / v.videoHeight);
+                var sw = dw / k, sh = dh / k;
+                c.width = w; c.height = h;
+                if (rot) { x.translate(w, 0); x.rotate(Math.PI / 2); }
+                x.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, dw, dh);
+                try {
+                  var data = c.toDataURL('image/jpeg', 0.35).split(',')[1];
+                  if (data) BT.frame(data);
+                } catch (err) {
+                  clearInterval(window.__bt);
+                  window.__bt = null;
+                  BT.tainted();
+                }
+              }, 100);
+            })();
+        """.trimIndent()
     }
 
     private fun unquoteJs(raw: String?): String? {

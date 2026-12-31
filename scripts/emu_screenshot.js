@@ -4,18 +4,18 @@
  * Uses @aiot-toolkit/emulator (bundled with aiot-toolkit 2.0) + official Xiaomi Vela CDN.
  *
  * Usage:
- *   node scripts/emu_screenshot.js --rpk band-app/dist/com.marvis.bandtube.release.rpk --out emu-screenshots
+ *   node scripts/emu_screenshot.js --rpk band-quickapp/dist/com.marvis.bandtube.release.rpk --out emu-screenshots
  */
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execSync } = require('child_process');
 
-// Resolve @aiot-toolkit/emulator from band-app/node_modules or global npm
+// Resolve @aiot-toolkit/emulator from band-quickapp/node_modules or global npm
 function loadEmulatorPkg() {
   const candidates = [
-    path.resolve(__dirname, '../band-app/node_modules/@aiot-toolkit/emulator'),
-    path.resolve(process.cwd(), 'band-app/node_modules/@aiot-toolkit/emulator'),
+    path.resolve(__dirname, '../band-quickapp/node_modules/@aiot-toolkit/emulator'),
+    path.resolve(process.cwd(), 'band-quickapp/node_modules/@aiot-toolkit/emulator'),
     path.resolve(process.cwd(), 'node_modules/@aiot-toolkit/emulator'),
     '@aiot-toolkit/emulator',
   ];
@@ -24,7 +24,7 @@ function loadEmulatorPkg() {
       return require(c);
     } catch (_) {}
   }
-  throw new Error('Could not resolve @aiot-toolkit/emulator. Run npm install in band-app first.');
+  throw new Error('Could not resolve @aiot-toolkit/emulator. Run npm install in band-quickapp first.');
 }
 
 const args = process.argv.slice(2);
@@ -33,7 +33,7 @@ function getArg(flag, fallback) {
   return idx !== -1 && args[idx + 1] ? args[idx + 1] : fallback;
 }
 
-const rpkPath = path.resolve(getArg('--rpk', 'band-app/dist/com.marvis.bandtube.release.rpk'));
+const rpkPath = path.resolve(getArg('--rpk', 'band-quickapp/dist/com.marvis.bandtube.release.rpk'));
 const outDir = path.resolve(getArg('--out', 'emu-screenshots'));
 const pkgName = getArg('--pkg', 'com.marvis.bandtube');
 const vvdName = getArg('--name', 'MiBand10CI');

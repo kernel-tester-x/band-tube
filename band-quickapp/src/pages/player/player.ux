@@ -1,67 +1,160 @@
 <template>
-  <div class="root" ontouchstart="onTouchStart" ontouchend="onTouchEnd">
-    <div class="portrait-wrap" if="{{!fullscreen}}">
-      <!-- Pill-safe top bar -->
-      <div class="top-bar">
-        <div class="back-pill" onclick="goBack">
-          <image class="sm-ic" src="/common/icons/back.png" />
-          <text class="back-txt">YouTube</text>
+  <div class="root">
+    <!-- Pre-rotated 90deg Fullscreen Mode -->
+    <div class="fs-root" if="{{isFs}}" onclick="toggleFsHud">
+      <image class="fs-video" src="{{frameUri}}" />
+      <div class="fs-hud" if="{{showHud}}">
+        <div class="fs-top">
+          <div class="hud-btn" onclick="exitFs">
+            <image class="ic-sm" src="/common/icons/close.png" />
+          </div>
+          <text class="fs-time">{{timeStr}}</text>
         </div>
-        <div class="live-dot {{connected ? 'dot-live' : 'dot-off'}}"></div>
-      </div>
-
-      <!-- 16:9 Live Video Viewport (Tap for Landscape Fullscreen) -->
-      <div class="video-box" onclick="toggleFullscreen">
-        <image class="video-img" src="{{frameUri}}" alt="blank" />
-        <div class="fs-badge">
-          <image class="xs-ic" src="/common/icons/fs.png" />
+        <div class="fs-center">
+          <div class="hud-circle" onclick="seekBack">
+            <text class="seek-lbl">-10</text>
+          </div>
+          <div class="hud-play" onclick="togglePlay">
+            <image class="ic-md" src="{{playIcon}}" />
+          </div>
+          <div class="hud-circle" onclick="seekFwd">
+            <text class="seek-lbl">+10</text>
+          </div>
         </div>
-      </div>
-
-      <!-- Red Progress Bar -->
-      <div class="prog-track">
-        <div class="prog-fill" style="width: {{progressPx}}px;"></div>
-      </div>
-      <div class="time-row">
-        <text class="time-txt">{{curLabel}}</text>
-        <text class="time-txt">{{durLabel}}</text>
-      </div>
-
-      <!-- Real Video Title & Channel -->
-      <text class="title-txt">{{title}}</text>
-      <text class="ch-txt">{{channel}}</text>
-
-      <!-- Crisp PNG Icon Playback Controls -->
-      <div class="ctrl-row">
-        <div class="ctrl-sm" onclick="seekBack">
-          <image class="btn-ic" src="/common/icons/prev.png" />
-        </div>
-        <div class="ctrl-play" onclick="togglePlay">
-          <image class="play-ic" src="{{playing ? '/common/icons/pause.png' : '/common/icons/play.png'}}" />
-        </div>
-        <div class="ctrl-sm" onclick="seekFwd">
-          <image class="btn-ic" src="/common/icons/next.png" />
-        </div>
-      </div>
-
-      <!-- Volume + Next Pill Row -->
-      <div class="ctrl-row2">
-        <div class="ctrl-pill" onclick="volDown"><text class="pill-txt">Vol -</text></div>
-        <div class="ctrl-pill" onclick="nextVideo"><text class="pill-txt">Next</text></div>
-        <div class="ctrl-pill" onclick="volUp"><text class="pill-txt">Vol +</text></div>
       </div>
     </div>
 
-    <!-- Landscape Fullscreen Mode (Rotated 90deg) -->
-    <div class="fs-wrap" if="{{fullscreen}}">
-      <image class="fs-img" src="{{frameUri}}" alt="blank" onclick="toggleFsControls" />
-      <div class="fs-overlay" if="{{showFsControls}}">
-        <div class="fs-btn" onclick="togglePlay">
-          <image class="btn-ic" src="{{playing ? '/common/icons/pause.png' : '/common/icons/play.png'}}" />
+    <!-- Authentic YouTube Mobile Portrait Watch Page -->
+    <div class="watch-root" else>
+      <!-- Sticky 16:9 Video Player with In-Player Overlay Controls -->
+      <div class="player-box" onclick="toggleHud">
+        <image class="video-img" src="{{frameUri}}" />
+        <div class="player-scrim" if="{{showHud}}">
+          <div class="p-top-row">
+            <div class="p-icon-btn" onclick="goBack">
+              <image class="ic-xs" src="/common/icons/back.png" />
+            </div>
+            <div class="p-icon-btn" onclick="enterFs">
+              <image class="ic-xs" src="/common/icons/fs.png" />
+            </div>
+          </div>
+          <div class="p-mid-row">
+            <div class="p-seek-btn" onclick="seekBack">
+              <text class="p-seek-txt">-10s</text>
+            </div>
+            <div class="p-play-btn" onclick="togglePlay">
+              <image class="ic-sm" src="{{playIcon}}" />
+            </div>
+            <div class="p-seek-btn" onclick="seekFwd">
+              <text class="p-seek-txt">+10s</text>
+            </div>
+          </div>
+          <div class="p-bot-row">
+            <text class="p-time">{{timeStr}}</text>
+          </div>
         </div>
-        <div class="fs-btn fs-exit" onclick="toggleFullscreen">
-          <image class="btn-ic" src="/common/icons/close.png" />
+        <!-- Always-visible YouTube red progress bar -->
+        <div class="prog-bg">
+          <div class="prog-fill" style="width: {{progPx}}px;"></div>
         </div>
+      </div>
+
+      <!-- Scrollable YouTube Watch Details + Action Pills + Comments + Up Next -->
+      <scroll class="watch-scroll" scroll-y="true" bounces="true">
+        <!-- Tappable Title -> Opens Description Drawer -->
+        <div class="title-block" onclick="openDesc">
+          <text class="w-title">{{title}}</text>
+          <text class="w-sub">{{metaLine}}</text>
+        </div>
+
+        <!-- Channel + Subscribe Row -->
+        <div class="ch-row">
+          <div class="ch-avatar">
+            <text class="ch-init">{{chInitial}}</text>
+          </div>
+          <div class="ch-meta">
+            <text class="ch-name">{{channel}}</text>
+          </div>
+          <div class="sub-btn {{subbed ? 'sub-btn-on' : ''}}" onclick="tapSub">
+            <text class="sub-txt {{subbed ? 'sub-txt-on' : ''}}">{{subLabel}}</text>
+          </div>
+        </div>
+
+        <!-- Horizontal Action Pill Strip (Fixed Height, Never Squashes) -->
+        <scroll class="pill-scroll" scroll-x="true">
+          <div class="pill-row">
+            <div class="act-pill {{liked ? 'act-pill-on' : ''}}" onclick="tapLike">
+              <image class="pill-ic" src="{{likeIcon}}" />
+              <text class="pill-txt">{{likeLabel}}</text>
+            </div>
+            <div class="act-pill {{disliked ? 'act-pill-on' : ''}}" onclick="tapDislike">
+              <image class="pill-ic" src="/common/icons/dislike.png" />
+              <text class="pill-txt">Dislike</text>
+            </div>
+            <div class="act-pill" onclick="openComments">
+              <image class="pill-ic" src="/common/icons/comment.png" />
+              <text class="pill-txt">Comments</text>
+            </div>
+            <div class="act-pill {{saved ? 'act-pill-on' : ''}}" onclick="tapSave">
+              <image class="pill-ic" src="/common/icons/save.png" />
+              <text class="pill-txt">{{saveLabel}}</text>
+            </div>
+          </div>
+        </scroll>
+
+        <!-- Comments Preview Card -> Opens Comments Drawer -->
+        <div class="comm-card" onclick="openComments">
+          <div class="comm-head">
+            <text class="comm-title">Comments</text>
+            <text class="comm-cnt">{{commentCount}}</text>
+          </div>
+          <text class="comm-prev">{{commentPreview}}</text>
+        </div>
+
+        <!-- Up Next Feed -->
+        <text class="upnext-hdr">UP NEXT</text>
+        <div class="upnext-card" for="{{(idx, item) in upNext}}" onclick="openRelated(idx)">
+          <div class="un-thumb-wrap">
+            <image class="un-thumb" src="{{item.thumb}}" />
+            <div class="un-dur" if="{{item.duration}}">
+              <text class="un-dur-txt">{{item.duration}}</text>
+            </div>
+          </div>
+          <text class="un-title">{{item.title}}</text>
+          <text class="un-ch">{{item.channel}}</text>
+        </div>
+        <div class="bottom-pad"></div>
+      </scroll>
+
+      <!-- Description Drawer Overlay -->
+      <div class="sheet-overlay" if="{{showDesc}}">
+        <div class="sheet-head">
+          <text class="sheet-title">Description</text>
+          <div class="sheet-close" onclick="closeSheets">
+            <image class="ic-xs" src="/common/icons/close.png" />
+          </div>
+        </div>
+        <scroll class="sheet-scroll" scroll-y="true">
+          <text class="sheet-vtitle">{{title}}</text>
+          <text class="sheet-meta">{{metaLine}}</text>
+          <text class="sheet-body">{{descText}}</text>
+        </scroll>
+      </div>
+
+      <!-- Comments Drawer Overlay -->
+      <div class="sheet-overlay" if="{{showComments}}">
+        <div class="sheet-head">
+          <text class="sheet-title">Comments</text>
+          <div class="sheet-close" onclick="closeSheets">
+            <image class="ic-xs" src="/common/icons/close.png" />
+          </div>
+        </div>
+        <scroll class="sheet-scroll" scroll-y="true">
+          <div class="comm-item" for="{{c in comments}}">
+            <text class="comm-item-txt">{{c}}</text>
+          </div>
+          <text class="sheet-empty" if="{{comments.length === 0}}">Loading comments from phone...</text>
+        </scroll>
       </div>
     </div>
   </div>
@@ -75,161 +168,668 @@ function fmtTime(sec) {
   const s = Math.max(0, Math.floor(sec || 0))
   const m = Math.floor(s / 60)
   const r = s % 60
-  return m + ':' + (r < 10 ? '0' + r : '' + r)
+  return m + ':' + (r < 10 ? '0' + r : r)
 }
 
 export default {
-  public: {
-    mode: 'live'
-  },
   private: {
-    connected: false,
-    playing: true,
-    fullscreen: false,
-    showFsControls: true,
-    title: 'YouTube Video',
-    channel: 'YouTube',
-    curSec: 0,
-    durSec: 0,
-    curLabel: '0:00',
-    durLabel: '0:00',
-    progressPx: 0,
     frameUri: '/common/img/thumb_placeholder.jpg',
-    touchX: 0,
-    touchY: 0
+    title: 'Loading YouTube...',
+    channel: 'YouTube',
+    chInitial: 'Y',
+    playing: true,
+    playIcon: '/common/icons/pause.png',
+    timeStr: '0:00 / 0:00',
+    progPx: 0,
+    metaLine: 'Tap title for description ...more',
+    descText: 'Loading description from phone...',
+    likeLabel: 'Like',
+    likeIcon: '/common/icons/heart.png',
+    liked: false,
+    disliked: false,
+    subbed: false,
+    subLabel: 'Subscribe',
+    saved: false,
+    saveLabel: 'Save',
+    comments: [],
+    commentCount: '',
+    commentPreview: 'Tap to load comments...',
+    upNext: [],
+    showHud: true,
+    isFs: false,
+    showDesc: false,
+    showComments: false
   },
   onInit() {
-    this.connected = transport.connected
-    this.syncState()
-
+    this.syncNow()
+    this.syncDetails()
+    this.syncUpNext()
     this._unsub = transport.subscribe((type, payload) => {
-      if (type === 'state') {
-        this.connected = transport.connected
-      } else if (type === 'now') {
-        this.syncState()
-      } else if (type === 'frame' && payload) {
+      if (type === 'frame' && payload) {
         this.frameUri = payload
+      } else if (type === 'now') {
+        this.syncNow()
+      } else if (type === 'details') {
+        this.syncDetails()
+      } else if (type === 'feed') {
+        this.syncUpNext()
       }
     })
   },
   onShow() {
-    this.syncState()
-    transport.sendCmd('STREAM_ON')
-  },
-  onHide() {
-    transport.sendCmd('STREAM_OFF')
+    this.syncNow()
+    this.syncUpNext()
+    transport.sendCmd('GET_DETAILS')
+    this.scheduleHudHide()
   },
   onDestroy() {
-    transport.sendCmd('STREAM_OFF')
+    if (this._hudTimer) clearTimeout(this._hudTimer)
     if (this._unsub) this._unsub()
+    transport.sendCmd('FULLSCREEN', '0')
+    transport.sendCmd('STOP_STREAM')
   },
-  syncState() {
+  syncNow() {
     const np = transport.nowPlaying
-    if (np) {
-      this.title = np.title || 'YouTube Video'
-      this.channel = np.channel || 'YouTube'
-      this.playing = !!np.playing
-      this.curSec = np.currentTime || 0
-      this.durSec = np.duration || 0
+    this.frameUri = transport.frameUri || '/common/img/thumb_placeholder.jpg'
+    this.title = np.title || 'YouTube Video'
+    this.channel = np.channel || 'YouTube'
+    this.chInitial = (this.channel && this.channel.length > 0) ? this.channel.charAt(0).toUpperCase() : 'Y'
+    this.playing = np.playing !== false
+    this.playIcon = this.playing ? '/common/icons/pause.png' : '/common/icons/play.png'
+    this.timeStr = fmtTime(np.currentTime) + ' / ' + fmtTime(np.duration)
+    const ratio = np.duration > 0 ? Math.min(1, Math.max(0, np.currentTime / np.duration)) : 0
+    this.progPx = Math.round(ratio * 212)
+  },
+  syncDetails() {
+    const d = transport.details || {}
+    this.metaLine = d.views ? (d.views + ' · ...more') : 'Tap title for description ...more'
+    this.descText = d.desc || 'No description available yet.'
+    this.likeLabel = d.likes || 'Like'
+    this.comments = Array.isArray(d.comments) ? d.comments.slice() : []
+    this.commentCount = this.comments.length > 0 ? String(this.comments.length) : ''
+    this.commentPreview = this.comments.length > 0 ? this.comments[0] : 'Tap to load comments...'
+  },
+  syncUpNext() {
+    const curId = transport.nowPlaying ? transport.nowPlaying.id : ''
+    const list = []
+    for (let i = 0; i < transport.feed.length && list.length < 6; i++) {
+      const it = transport.feed[i]
+      if (it && !it.demo && it.id !== curId) {
+        list.push(Object.assign({}, it))
+      }
     }
-    if (transport.frameUri) {
-      this.frameUri = transport.frameUri
-    }
-    this.curLabel = fmtTime(this.curSec)
-    this.durLabel = fmtTime(this.durSec)
-    const ratio = this.durSec > 0 ? Math.min(1, Math.max(0, this.curSec / this.durSec)) : 0
-    this.progressPx = Math.floor(ratio * 196)
+    this.upNext = list
   },
-  goBack() {
-    transport.haptic()
-    transport.sendCmd('STREAM_OFF')
-    router.back()
+  scheduleHudHide() {
+    if (this._hudTimer) clearTimeout(this._hudTimer)
+    this._hudTimer = setTimeout(() => {
+      if (this.playing) this.showHud = false
+    }, 3200)
   },
-  toggleFullscreen() {
-    transport.haptic()
-    this.fullscreen = !this.fullscreen
-    this.showFsControls = true
+  toggleHud() {
+    this.showHud = !this.showHud
+    if (this.showHud) this.scheduleHudHide()
   },
-  toggleFsControls() {
-    this.showFsControls = !this.showFsControls
+  toggleFsHud() {
+    this.showHud = !this.showHud
+    if (this.showHud) this.scheduleHudHide()
   },
   togglePlay() {
     transport.haptic()
     this.playing = !this.playing
+    this.playIcon = this.playing ? '/common/icons/pause.png' : '/common/icons/play.png'
     transport.sendCmd('PLAY_PAUSE')
+    this.showHud = true
+    this.scheduleHudHide()
   },
   seekBack() {
     transport.haptic()
-    transport.sendCmd('SEEK_BACK')
+    transport.sendCmd('SEEK', '-10')
+    this.showHud = true
+    this.scheduleHudHide()
   },
   seekFwd() {
     transport.haptic()
-    transport.sendCmd('SEEK_FWD')
+    transport.sendCmd('SEEK', '10')
+    this.showHud = true
+    this.scheduleHudHide()
   },
-  volUp() {
+  enterFs() {
     transport.haptic()
-    transport.sendCmd('VOL_UP')
+    this.isFs = true
+    this.showHud = true
+    transport.sendCmd('FULLSCREEN', '1')
+    this.scheduleHudHide()
   },
-  volDown() {
+  exitFs() {
     transport.haptic()
-    transport.sendCmd('VOL_DOWN')
+    this.isFs = false
+    this.showHud = true
+    transport.sendCmd('FULLSCREEN', '0')
+    this.scheduleHudHide()
   },
-  nextVideo() {
+  tapLike() {
     transport.haptic()
-    transport.sendCmd('NEXT')
+    this.liked = !this.liked
+    if (this.liked) this.disliked = false
+    this.likeIcon = this.liked ? '/common/icons/like_on.png' : '/common/icons/heart.png'
+    transport.sendCmd('LIKE')
   },
-  onTouchStart(e) {
-    if (e && e.touches && e.touches.length > 0) {
-      this.touchX = e.touches[0].clientX
-      this.touchY = e.touches[0].clientY
+  tapDislike() {
+    transport.haptic()
+    this.disliked = !this.disliked
+    if (this.disliked) {
+      this.liked = false
+      this.likeIcon = '/common/icons/heart.png'
     }
+    transport.sendCmd('DISLIKE')
   },
-  onTouchEnd(e) {
-    if (!e || !e.changedTouches || e.changedTouches.length === 0) return
-    const dx = e.changedTouches[0].clientX - this.touchX
-    const dy = e.changedTouches[0].clientY - this.touchY
-    if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx) * 1.35) {
-      if (dy < 0) this.volUp()
-      else this.volDown()
-    } else if (Math.abs(dx) > 26 && Math.abs(dx) * 1.15 > Math.abs(dy) && this.touchX > 28) {
-      if (dx < 0) this.seekFwd()
-      else this.seekBack()
+  tapSub() {
+    transport.haptic()
+    this.subbed = !this.subbed
+    this.subLabel = this.subbed ? 'Subscribed' : 'Subscribe'
+    transport.sendCmd('SUB')
+  },
+  tapSave() {
+    transport.haptic()
+    this.saved = !this.saved
+    this.saveLabel = this.saved ? 'Saved' : 'Save'
+  },
+  openDesc() {
+    transport.haptic()
+    this.showComments = false
+    this.showDesc = true
+    transport.sendCmd('GET_DETAILS')
+  },
+  openComments() {
+    transport.haptic()
+    this.showDesc = false
+    this.showComments = true
+    transport.sendCmd('GET_DETAILS')
+  },
+  closeSheets() {
+    transport.haptic()
+    this.showDesc = false
+    this.showComments = false
+  },
+  openRelated(idx) {
+    transport.haptic()
+    const item = this.upNext[idx]
+    if (!item || !item.id) return
+    transport.nowPlaying = {
+      id: item.id,
+      title: item.title || 'YouTube Video',
+      channel: item.channel || 'YouTube',
+      playing: true,
+      currentTime: 0,
+      duration: 0,
+      demo: false
     }
+    transport.details = { desc: '', views: '', likes: 'Like', comments: [] }
+    transport.frameUri = item.thumb || '/common/img/thumb_placeholder.jpg'
+    this.liked = false
+    this.disliked = false
+    this.likeIcon = '/common/icons/heart.png'
+    this.syncNow()
+    this.syncDetails()
+    this.syncUpNext()
+    transport.sendCmd('OPEN', item.id)
+    setTimeout(() => transport.sendCmd('GET_DETAILS'), 2200)
+  },
+  goBack() {
+    transport.haptic()
+    transport.sendCmd('STOP_STREAM')
+    router.back()
   }
 }
 </script>
 
 <style>
-.root { width: 212px; height: 520px; background-color: #000000; flex-direction: column; align-items: center; }
-.portrait-wrap { width: 212px; height: 520px; flex-direction: column; align-items: center; padding-top: 46px; }
-.top-bar { width: 164px; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.back-pill { flex-direction: row; align-items: center; height: 28px; padding-right: 8px; }
-.sm-ic { width: 18px; height: 18px; margin-right: 4px; }
-.xs-ic { width: 14px; height: 14px; }
-.back-txt { color: #FFFFFF; font-size: 14px; font-weight: bold; }
-.live-dot { width: 10px; height: 10px; border-radius: 5px; }
-.dot-live { background-color: #30D158; }
-.dot-off { background-color: #FF9F0A; }
-.video-box { width: 196px; height: 110px; border-radius: 12px; background-color: #141418; position: relative; overflow: hidden; justify-content: center; align-items: center; }
-.video-img { width: 196px; height: 110px; object-fit: cover; }
-.fs-badge { position: absolute; right: 6px; bottom: 6px; width: 26px; height: 26px; border-radius: 13px; background-color: rgba(0, 0, 0, 0.72); justify-content: center; align-items: center; }
-.prog-track { width: 196px; height: 4px; border-radius: 2px; background-color: #333336; margin-top: 8px; }
-.prog-fill { height: 4px; border-radius: 2px; background-color: #FF0000; }
-.time-row { width: 196px; flex-direction: row; justify-content: space-between; margin-top: 4px; }
-.time-txt { color: #8E8E93; font-size: 11px; }
-.title-txt { width: 192px; color: #FFFFFF; font-size: 14px; font-weight: bold; margin-top: 8px; lines: 2; text-overflow: ellipsis; }
-.ch-txt { width: 192px; color: #9E9E9E; font-size: 12px; margin-top: 3px; lines: 1; }
-.ctrl-row { width: 192px; flex-direction: row; justify-content: space-between; align-items: center; margin-top: 18px; }
-.ctrl-sm { width: 54px; height: 46px; border-radius: 23px; background-color: #1C1C1E; justify-content: center; align-items: center; }
-.ctrl-play { width: 64px; height: 54px; border-radius: 27px; background-color: #FF0000; justify-content: center; align-items: center; }
-.btn-ic { width: 22px; height: 22px; }
-.play-ic { width: 26px; height: 26px; }
-.ctrl-row2 { width: 192px; flex-direction: row; justify-content: space-between; margin-top: 14px; }
-.ctrl-pill { width: 58px; height: 40px; border-radius: 20px; background-color: #1C1C1E; justify-content: center; align-items: center; }
-.pill-txt { color: #FFFFFF; font-size: 12px; font-weight: bold; }
-.fs-wrap { width: 212px; height: 520px; background-color: #000000; justify-content: center; align-items: center; position: relative; }
-.fs-img { width: 420px; height: 212px; transform: rotate(90deg); object-fit: contain; }
-.fs-overlay { position: absolute; bottom: 52px; flex-direction: row; justify-content: center; align-items: center; }
-.fs-btn { width: 54px; height: 44px; border-radius: 22px; background-color: rgba(255, 0, 0, 0.88); justify-content: center; align-items: center; margin-left: 8px; margin-right: 8px; }
-.fs-exit { background-color: rgba(40, 40, 44, 0.88); }
+.root {
+  width: 212px;
+  height: 520px;
+  background-color: #000000;
+  flex-direction: column;
+}
+.watch-root {
+  width: 212px;
+  height: 520px;
+  flex-direction: column;
+  position: relative;
+}
+.player-box {
+  width: 212px;
+  height: 122px;
+  margin-top: 26px;
+  background-color: #111114;
+  position: relative;
+}
+.video-img {
+  width: 212px;
+  height: 119px;
+  object-fit: cover;
+}
+.player-scrim {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 212px;
+  height: 119px;
+  background-color: rgba(0, 0, 0, 0.45);
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 6px;
+}
+.p-top-row {
+  width: 200px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.p-mid-row {
+  width: 200px;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+}
+.p-bot-row {
+  width: 200px;
+  flex-direction: row;
+  justify-content: flex-start;
+}
+.p-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background-color: rgba(0, 0, 0, 0.55);
+  justify-content: center;
+  align-items: center;
+}
+.p-seek-btn {
+  width: 40px;
+  height: 28px;
+  border-radius: 14px;
+  background-color: rgba(0, 0, 0, 0.55);
+  justify-content: center;
+  align-items: center;
+  margin-left: 8px;
+  margin-right: 8px;
+}
+.p-seek-txt {
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: bold;
+}
+.p-play-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 19px;
+  background-color: rgba(0, 0, 0, 0.72);
+  justify-content: center;
+  align-items: center;
+}
+.p-time {
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: bold;
+}
+.prog-bg {
+  width: 212px;
+  height: 3px;
+  background-color: #333338;
+  flex-direction: row;
+}
+.prog-fill {
+  height: 3px;
+  background-color: #FF0033;
+}
+.watch-scroll {
+  width: 212px;
+  height: 372px;
+  flex-direction: column;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.title-block {
+  width: 192px;
+  flex-direction: column;
+  margin-top: 8px;
+}
+.w-title {
+  width: 192px;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: bold;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.w-sub {
+  width: 192px;
+  color: #9E9E9E;
+  font-size: 10px;
+  margin-top: 3px;
+  lines: 1;
+}
+.ch-row {
+  width: 192px;
+  height: 34px;
+  flex-direction: row;
+  align-items: center;
+  margin-top: 8px;
+}
+.ch-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background-color: #CC0000;
+  justify-content: center;
+  align-items: center;
+}
+.ch-init {
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: bold;
+}
+.ch-meta {
+  width: 90px;
+  margin-left: 6px;
+  flex-direction: column;
+}
+.ch-name {
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.sub-btn {
+  height: 26px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 13px;
+  background-color: #FFFFFF;
+  justify-content: center;
+  align-items: center;
+}
+.sub-btn-on {
+  background-color: #27272A;
+}
+.sub-txt {
+  color: #000000;
+  font-size: 10px;
+  font-weight: bold;
+}
+.sub-txt-on {
+  color: #FFFFFF;
+}
+.pill-scroll {
+  width: 192px;
+  height: 34px;
+  margin-top: 8px;
+  flex-direction: row;
+}
+.pill-row {
+  height: 32px;
+  flex-direction: row;
+  align-items: center;
+}
+.act-pill {
+  height: 30px;
+  padding-left: 10px;
+  padding-right: 10px;
+  margin-right: 6px;
+  border-radius: 15px;
+  background-color: #1F1F23;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.act-pill-on {
+  background-color: #3A151B;
+}
+.pill-ic {
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+}
+.pill-txt {
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: bold;
+}
+.comm-card {
+  width: 192px;
+  border-radius: 10px;
+  background-color: #18181B;
+  padding: 8px;
+  margin-top: 8px;
+  flex-direction: column;
+}
+.comm-head {
+  flex-direction: row;
+  align-items: center;
+}
+.comm-title {
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: bold;
+}
+.comm-cnt {
+  color: #9E9E9E;
+  font-size: 10px;
+  margin-left: 6px;
+}
+.comm-prev {
+  width: 176px;
+  color: #D4D4D8;
+  font-size: 10px;
+  margin-top: 4px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.upnext-hdr {
+  color: #9E9E9E;
+  font-size: 10px;
+  font-weight: bold;
+  margin-top: 12px;
+  margin-bottom: 6px;
+}
+.upnext-card {
+  width: 192px;
+  flex-direction: column;
+  margin-bottom: 12px;
+}
+.un-thumb-wrap {
+  width: 192px;
+  height: 108px;
+  border-radius: 10px;
+  background-color: #18181B;
+  overflow: hidden;
+  position: relative;
+}
+.un-thumb {
+  width: 192px;
+  height: 108px;
+  object-fit: cover;
+}
+.un-dur {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding-left: 5px;
+  padding-right: 5px;
+  height: 16px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.8);
+  justify-content: center;
+  align-items: center;
+}
+.un-dur-txt {
+  color: #FFFFFF;
+  font-size: 9px;
+  font-weight: bold;
+}
+.un-title {
+  width: 190px;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: bold;
+  margin-top: 5px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.un-ch {
+  width: 190px;
+  color: #9E9E9E;
+  font-size: 10px;
+  margin-top: 2px;
+  lines: 1;
+}
+.bottom-pad {
+  width: 192px;
+  height: 36px;
+}
+.sheet-overlay {
+  position: absolute;
+  left: 0px;
+  top: 148px;
+  width: 212px;
+  height: 372px;
+  background-color: #121214;
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+  flex-direction: column;
+  padding: 10px;
+}
+.sheet-head {
+  width: 192px;
+  height: 28px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.sheet-title {
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: bold;
+}
+.sheet-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background-color: #27272A;
+  justify-content: center;
+  align-items: center;
+}
+.sheet-scroll {
+  width: 192px;
+  height: 318px;
+  flex-direction: column;
+}
+.sheet-vtitle {
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: bold;
+}
+.sheet-meta {
+  color: #9E9E9E;
+  font-size: 10px;
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+.sheet-body {
+  color: #E4E4E7;
+  font-size: 11px;
+}
+.comm-item {
+  width: 192px;
+  padding: 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background-color: #1C1C20;
+}
+.comm-item-txt {
+  color: #E4E4E7;
+  font-size: 11px;
+}
+.sheet-empty {
+  color: #9E9E9E;
+  font-size: 11px;
+  margin-top: 10px;
+}
+.fs-root {
+  width: 212px;
+  height: 520px;
+  background-color: #000000;
+  justify-content: center;
+  align-items: center;
+  position: relative;
+}
+.fs-video {
+  width: 212px;
+  height: 376px;
+  object-fit: cover;
+}
+.fs-hud {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 212px;
+  height: 520px;
+  background-color: rgba(0, 0, 0, 0.35);
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 28px 12px;
+}
+.fs-top {
+  width: 188px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.fs-time {
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: bold;
+}
+.fs-center {
+  width: 188px;
+  flex-direction: row;
+  justify-content: space-around;
+  align-items: center;
+  margin-bottom: 40px;
+}
+.hud-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  background-color: rgba(0, 0, 0, 0.65);
+  justify-content: center;
+  align-items: center;
+}
+.hud-circle {
+  width: 44px;
+  height: 32px;
+  border-radius: 16px;
+  background-color: rgba(0, 0, 0, 0.65);
+  justify-content: center;
+  align-items: center;
+}
+.hud-play {
+  width: 46px;
+  height: 46px;
+  border-radius: 23px;
+  background-color: rgba(0, 0, 0, 0.78);
+  justify-content: center;
+  align-items: center;
+}
+.seek-lbl {
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: bold;
+}
+.ic-xs { width: 14px; height: 14px; }
+.ic-sm { width: 18px; height: 18px; }
+.ic-md { width: 22px; height: 22px; }
 </style>

@@ -69,6 +69,24 @@ make_icon("like_on", lambda dr: (
     dr.polygon([(11, 22), (37, 22), (24, 38)], fill=(255, 255, 255, 255))
 ))
 
+
+make_icon("dislike", lambda dr: (
+    dr.rounded_rectangle([12, 10, 26, 26], radius=4, fill=(255, 255, 255, 255)),
+    dr.polygon([(26, 12), (35, 12), (35, 26), (22, 38), (18, 36), (22, 26)], fill=(255, 255, 255, 255))
+))
+make_icon("comment", lambda dr: (
+    dr.rounded_rectangle([9, 11, 39, 31], radius=6, fill=(255, 255, 255, 255)),
+    dr.polygon([(15, 30), (15, 39), (24, 30)], fill=(255, 255, 255, 255))
+))
+make_icon("share", lambda dr: (
+    dr.line([(12, 28), (12, 37), (36, 37), (36, 28)], fill=(255, 255, 255, 255), width=4),
+    dr.line([(24, 30), (24, 11)], fill=(255, 255, 255, 255), width=4),
+    dr.line([(16, 19), (24, 11), (32, 19)], fill=(255, 255, 255, 255), width=4)
+))
+make_icon("save", lambda dr: (
+    dr.polygon([(14, 10), (34, 10), (34, 38), (24, 30), (14, 38)], fill=(255, 255, 255, 255))
+))
+
 # 3. Clean Dark Placeholder Thumbnail (184x104) while real thumbnail loads
 ph = Image.new("RGB", (184, 104), (20, 20, 24))
 pdr = ImageDraw.Draw(ph)

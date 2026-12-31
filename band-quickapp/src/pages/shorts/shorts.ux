@@ -1,45 +1,75 @@
 <template>
-  <div class="root" ontouchstart="onTouchStart" ontouchend="onTouchEnd">
-    <!-- Real Live 9:16 YouTube Shorts Viewport -->
-    <div class="stage">
-      <image class="short-img" src="{{frameUri}}" alt="blank" onclick="togglePlay" />
+  <div class="root" onswipe="onSwipe">
+    <!-- Full-bleed 9:16 Vertical Shorts Video -->
+    <image class="short-bg" src="{{frameUri}}" onclick="togglePlay" />
 
-      <!-- Top Pill-Safe Overlay Bar -->
-      <div class="top-bar">
-        <div class="back-pill" onclick="goBack">
-          <image class="sm-ic" src="/common/icons/back.png" />
-          <text class="back-txt">Shorts</text>
-        </div>
-        <div class="live-dot {{connected ? 'dot-live' : 'dot-off'}}"></div>
+    <!-- Top Back + Shorts Header -->
+    <div class="top-bar">
+      <div class="top-btn" onclick="goBack">
+        <image class="ic-xs" src="/common/icons/back.png" />
       </div>
+      <text class="top-lbl">Shorts</text>
+      <div class="top-spacer"></div>
+    </div>
 
-      <!-- Center Pause Overlay -->
-      <div class="pause-pill" if="{{!playing}}" onclick="togglePlay">
-        <image class="play-ic" src="/common/icons/play.png" />
-      </div>
+    <!-- Paused Center Indicator -->
+    <div class="pause-badge" if="{{!play}}" onclick="togglePlay">
+      <image class="ic-md" src="/common/icons/play.png" />
+    </div>
 
-      <!-- Right-Side Interactive YouTube Shorts Action Bar -->
-      <div class="right-rail">
-        <div class="rail-btn {{liked ? 'rail-liked' : ''}}" onclick="toggleLike">
-          <image class="rail-ic" src="{{liked ? '/common/icons/like_on.png' : '/common/icons/heart.png'}}" />
-          <text class="rail-lbl">{{likes}}</text>
+    <!-- Authentic Right-Side Action Rail (Like, Dislike, Comments, Next) -->
+    <div class="right-rail">
+      <div class="rail-item" onclick="tapLike">
+        <div class="rail-btn {{liked ? 'rail-btn-on' : ''}}">
+          <image class="ic-sm" src="{{likeIcon}}" />
         </div>
-        <div class="rail-btn" onclick="nextShort">
-          <image class="rail-ic" src="/common/icons/down.png" />
-          <text class="rail-lbl">Next</text>
-        </div>
+        <text class="rail-lbl">{{likes}}</text>
       </div>
+      <div class="rail-item" onclick="tapDislike">
+        <div class="rail-btn {{disliked ? 'rail-btn-on' : ''}}">
+          <image class="ic-sm" src="/common/icons/dislike.png" />
+        </div>
+        <text class="rail-lbl">Dislike</text>
+      </div>
+      <div class="rail-item" onclick="openComments">
+        <div class="rail-btn">
+          <image class="ic-sm" src="/common/icons/comment.png" />
+        </div>
+        <text class="rail-lbl">Chat</text>
+      </div>
+      <div class="rail-item" onclick="nextShort">
+        <div class="rail-btn">
+          <image class="ic-sm" src="/common/icons/down.png" />
+        </div>
+        <text class="rail-lbl">Next</text>
+      </div>
+    </div>
 
-      <!-- Bottom-Left Creator + Title + Subscribe Overlay -->
-      <div class="bottom-overlay">
-        <div class="ch-row">
-          <text class="ch-txt">{{channel}}</text>
-          <div class="sub-pill {{subbed ? 'sub-on' : ''}}" onclick="toggleSub">
-            <text class="sub-txt">{{subbed ? 'Subbed' : 'Sub'}}</text>
-          </div>
+    <!-- Bottom-Left Channel + Subscribe + Caption -->
+    <div class="bottom-info">
+      <div class="ch-line">
+        <text class="ch-handle">{{ch}}</text>
+        <div class="sub-pill {{subbed ? 'sub-pill-on' : ''}}" onclick="tapSub">
+          <text class="sub-txt {{subbed ? 'sub-txt-on' : ''}}">{{subLabel}}</text>
         </div>
-        <text class="short-title">{{title}}</text>
       </div>
+      <text class="caption">{{title}}</text>
+    </div>
+
+    <!-- Shorts Comments Drawer -->
+    <div class="sheet-overlay" if="{{showComments}}">
+      <div class="sheet-head">
+        <text class="sheet-title">Comments</text>
+        <div class="sheet-close" onclick="closeComments">
+          <image class="ic-xs" src="/common/icons/close.png" />
+        </div>
+      </div>
+      <scroll class="sheet-scroll" scroll-y="true">
+        <div class="comm-item" for="{{c in comments}}">
+          <text class="comm-txt">{{c}}</text>
+        </div>
+        <text class="sheet-empty" if="{{comments.length === 0}}">Loading Shorts comments...</text>
+      </scroll>
     </div>
   </div>
 </template>
@@ -50,132 +80,307 @@ import transport from '../../common/transport'
 
 export default {
   private: {
-    connected: false,
-    playing: true,
-    liked: false,
-    subbed: false,
-    likes: 'Like',
-    channel: '@Shorts',
-    title: 'Swipe up for next Short',
     frameUri: '/common/img/thumb_placeholder.jpg',
-    touchX: 0,
-    touchY: 0,
-    swiped: false
+    title: 'Loading Shorts...',
+    ch: '@YouTubeShorts',
+    likes: 'Like',
+    liked: false,
+    disliked: false,
+    likeIcon: '/common/icons/heart.png',
+    subbed: false,
+    subLabel: 'Subscribe',
+    play: true,
+    showComments: false,
+    comments: []
   },
   onInit() {
-    this.connected = transport.connected
     this.syncShort()
-
     this._unsub = transport.subscribe((type, payload) => {
-      if (type === 'state') {
-        this.connected = transport.connected
+      if (type === 'frame' && payload) {
+        this.frameUri = payload
       } else if (type === 'short') {
         this.syncShort()
-      } else if (type === 'frame' && payload) {
-        this.frameUri = payload
+      } else if (type === 'details') {
+        this.comments = (transport.details && Array.isArray(transport.details.comments))
+          ? transport.details.comments.slice()
+          : []
       }
     })
   },
   onShow() {
     this.syncShort()
-    transport.sendCmd('OPEN_SHORTS')
-  },
-  onHide() {
-    transport.sendCmd('STREAM_OFF')
+    if (!this._opened) {
+      this._opened = true
+      transport.sendCmd('OPEN_SHORTS')
+    }
   },
   onDestroy() {
-    transport.sendCmd('STREAM_OFF')
     if (this._unsub) this._unsub()
+    transport.sendCmd('STOP_STREAM')
   },
   syncShort() {
-    const s = transport.shortState
-    if (s) {
-      this.title = s.title || 'YouTube Shorts'
-      this.channel = s.ch || '@Shorts'
-      this.likes = s.likes || 'Like'
-      this.liked = !!s.liked
-      this.subbed = !!s.subbed
-      this.playing = s.play !== false
-    }
-    if (transport.frameUri) {
-      this.frameUri = transport.frameUri
-    }
+    const s = transport.shortState || {}
+    this.frameUri = transport.frameUri || '/common/img/thumb_placeholder.jpg'
+    this.title = s.title || 'YouTube Shorts'
+    this.ch = s.ch || '@YouTubeShorts'
+    this.likes = s.likes || 'Like'
+    this.liked = !!s.liked
+    this.likeIcon = this.liked ? '/common/icons/like_on.png' : '/common/icons/heart.png'
+    this.subbed = !!s.subbed
+    this.subLabel = this.subbed ? 'Subscribed' : 'Subscribe'
+    this.play = s.play !== false
   },
-  goBack() {
-    transport.haptic()
-    transport.sendCmd('STREAM_OFF')
-    router.back()
+  onSwipe(evt) {
+    if (!evt || !evt.direction) return
+    if (evt.direction === 'up') {
+      this.nextShort()
+    } else if (evt.direction === 'down') {
+      this.prevShort()
+    } else if (evt.direction === 'right') {
+      this.goBack()
+    }
   },
   togglePlay() {
-    if (this.swiped) {
-      this.swiped = false
-      return
-    }
     transport.haptic()
-    this.playing = !this.playing
+    this.play = !this.play
     transport.sendCmd('PLAY_PAUSE')
   },
   nextShort() {
     transport.haptic()
+    this.disliked = false
     transport.sendCmd('SHORTS_NEXT')
   },
   prevShort() {
     transport.haptic()
+    this.disliked = false
     transport.sendCmd('SHORTS_PREV')
   },
-  toggleLike() {
+  tapLike() {
     transport.haptic()
     this.liked = !this.liked
+    if (this.liked) this.disliked = false
+    this.likeIcon = this.liked ? '/common/icons/like_on.png' : '/common/icons/heart.png'
     transport.sendCmd('SHORTS_LIKE')
   },
-  toggleSub() {
+  tapDislike() {
+    transport.haptic()
+    this.disliked = !this.disliked
+    if (this.disliked) {
+      this.liked = false
+      this.likeIcon = '/common/icons/heart.png'
+    }
+    transport.sendCmd('SHORTS_DISLIKE')
+  },
+  tapSub() {
     transport.haptic()
     this.subbed = !this.subbed
+    this.subLabel = this.subbed ? 'Subscribed' : 'Subscribe'
     transport.sendCmd('SHORTS_SUB')
   },
-  onTouchStart(e) {
-    this.swiped = false
-    if (e && e.touches && e.touches.length > 0) {
-      this.touchX = e.touches[0].clientX
-      this.touchY = e.touches[0].clientY
-    }
+  openComments() {
+    transport.haptic()
+    this.showComments = true
+    transport.sendCmd('GET_DETAILS')
   },
-  onTouchEnd(e) {
-    if (!e || !e.changedTouches || e.changedTouches.length === 0) return
-    const dx = e.changedTouches[0].clientX - this.touchX
-    const dy = e.changedTouches[0].clientY - this.touchY
-    if (Math.abs(dy) > 34 && Math.abs(dy) > Math.abs(dx) * 1.25) {
-      this.swiped = true
-      if (dy < 0) this.nextShort()
-      else this.prevShort()
-    }
+  closeComments() {
+    transport.haptic()
+    this.showComments = false
+  },
+  goBack() {
+    transport.haptic()
+    transport.sendCmd('STOP_STREAM')
+    router.back()
   }
 }
 </script>
 
 <style>
-.root { width: 212px; height: 520px; background-color: #000000; flex-direction: column; align-items: center; }
-.stage { width: 212px; height: 520px; position: relative; background-color: #0A0A0D; justify-content: center; align-items: center; }
-.short-img { width: 212px; height: 520px; object-fit: cover; }
-.top-bar { position: absolute; top: 44px; left: 24px; width: 164px; flex-direction: row; justify-content: space-between; align-items: center; }
-.back-pill { flex-direction: row; align-items: center; height: 28px; padding-left: 6px; padding-right: 10px; border-radius: 14px; background-color: rgba(0, 0, 0, 0.58); }
-.sm-ic { width: 16px; height: 16px; margin-right: 4px; }
-.back-txt { color: #FFFFFF; font-size: 13px; font-weight: bold; }
-.live-dot { width: 10px; height: 10px; border-radius: 5px; }
-.dot-live { background-color: #30D158; }
-.dot-off { background-color: #FF9F0A; }
-.pause-pill { position: absolute; width: 52px; height: 52px; border-radius: 26px; background-color: rgba(0, 0, 0, 0.72); justify-content: center; align-items: center; }
-.play-ic { width: 24px; height: 24px; }
-.right-rail { position: absolute; right: 10px; bottom: 118px; flex-direction: column; align-items: center; }
-.rail-btn { width: 42px; height: 48px; border-radius: 21px; background-color: rgba(0, 0, 0, 0.56); flex-direction: column; justify-content: center; align-items: center; margin-bottom: 10px; }
-.rail-liked { background-color: rgba(255, 0, 0, 0.85); }
-.rail-ic { width: 18px; height: 18px; }
-.rail-lbl { color: #FFFFFF; font-size: 9px; font-weight: bold; margin-top: 2px; }
-.bottom-overlay { position: absolute; left: 16px; right: 16px; bottom: 48px; padding: 8px; border-radius: 12px; background-color: rgba(0, 0, 0, 0.58); flex-direction: column; }
-.ch-row { flex-direction: row; justify-content: space-between; align-items: center; }
-.ch-txt { width: 112px; color: #FFFFFF; font-size: 12px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
-.sub-pill { padding-left: 8px; padding-right: 8px; height: 20px; border-radius: 10px; background-color: #FF0000; justify-content: center; align-items: center; }
-.sub-on { background-color: #3A3A3C; }
-.sub-txt { color: #FFFFFF; font-size: 10px; font-weight: bold; }
-.short-title { width: 164px; color: #EBEBF5; font-size: 11px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
+.root {
+  width: 212px;
+  height: 520px;
+  background-color: #000000;
+  position: relative;
+}
+.short-bg {
+  width: 212px;
+  height: 520px;
+  object-fit: cover;
+}
+.top-bar {
+  position: absolute;
+  left: 0px;
+  top: 26px;
+  width: 212px;
+  height: 32px;
+  padding-left: 12px;
+  padding-right: 12px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.top-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  background-color: rgba(0, 0, 0, 0.52);
+  justify-content: center;
+  align-items: center;
+}
+.top-lbl {
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: bold;
+}
+.top-spacer {
+  width: 28px;
+  height: 28px;
+}
+.pause-badge {
+  position: absolute;
+  left: 82px;
+  top: 236px;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  background-color: rgba(0, 0, 0, 0.65);
+  justify-content: center;
+  align-items: center;
+}
+.right-rail {
+  position: absolute;
+  right: 8px;
+  bottom: 112px;
+  width: 42px;
+  flex-direction: column;
+  align-items: center;
+}
+.rail-item {
+  width: 42px;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.rail-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background-color: rgba(0, 0, 0, 0.52);
+  justify-content: center;
+  align-items: center;
+}
+.rail-btn-on {
+  background-color: rgba(255, 0, 51, 0.65);
+}
+.rail-lbl {
+  color: #FFFFFF;
+  font-size: 9px;
+  font-weight: bold;
+  margin-top: 2px;
+}
+.bottom-info {
+  position: absolute;
+  left: 10px;
+  bottom: 38px;
+  width: 152px;
+  flex-direction: column;
+}
+.ch-line {
+  width: 152px;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.ch-handle {
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: bold;
+  max-width: 86px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.sub-pill {
+  height: 20px;
+  padding-left: 8px;
+  padding-right: 8px;
+  margin-left: 6px;
+  border-radius: 10px;
+  background-color: #FFFFFF;
+  justify-content: center;
+  align-items: center;
+}
+.sub-pill-on {
+  background-color: rgba(40, 40, 45, 0.85);
+}
+.sub-txt {
+  color: #000000;
+  font-size: 9px;
+  font-weight: bold;
+}
+.sub-txt-on {
+  color: #FFFFFF;
+}
+.caption {
+  width: 152px;
+  color: #FFFFFF;
+  font-size: 11px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.sheet-overlay {
+  position: absolute;
+  left: 0px;
+  top: 170px;
+  width: 212px;
+  height: 350px;
+  background-color: #121214;
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+  flex-direction: column;
+  padding: 10px;
+}
+.sheet-head {
+  width: 192px;
+  height: 28px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.sheet-title {
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: bold;
+}
+.sheet-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background-color: #27272A;
+  justify-content: center;
+  align-items: center;
+}
+.sheet-scroll {
+  width: 192px;
+  height: 296px;
+  flex-direction: column;
+}
+.comm-item {
+  width: 192px;
+  padding: 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background-color: #1C1C20;
+}
+.comm-txt {
+  color: #E4E4E7;
+  font-size: 11px;
+}
+.sheet-empty {
+  color: #9E9E9E;
+  font-size: 11px;
+  margin-top: 10px;
+}
+.ic-xs { width: 14px; height: 14px; }
+.ic-sm { width: 18px; height: 18px; }
+.ic-md { width: 22px; height: 22px; }
 </style>

@@ -31,18 +31,24 @@ class BandTubeTransport {
       duration: 0,
       demo: false
     }
+    this.details = {
+      desc: '',
+      views: '',
+      likes: 'Like',
+      comments: []
+    }
     this.shortState = {
       title: 'Loading Shorts...',
       ch: '@YouTubeShorts',
       likes: 'Like',
       liked: false,
+      disliked: false,
       subbed: false,
       play: true
     }
     this.frameUri = '/common/img/thumb_placeholder.jpg'
     this.frameSlot = 0
-
-    // Separate RX buffers so thumbnails & live video frames NEVER collide
+    this.thumbToggle = {}
     this.frameRx = { id: null, total: 0, chunks: [], count: 0 }
     this.thumbRx = { idx: -1, total: 0, chunks: [], count: 0 }
   }
@@ -107,8 +113,8 @@ class BandTubeTransport {
   sendCmd(cmd, arg) {
     if (!this.conn) return false
     try {
-      const msg = arg !== undefined && arg !== null ? `${cmd}|${arg}` : cmd
-      this.conn.send({ data: msg, success: () => {}, fail: () => {} })
+      const payload = arg !== undefined && arg !== null ? { c: cmd, a: String(arg) } : { c: cmd }
+      this.conn.send({ data: payload, success: () => {}, fail: () => {} })
       return true
     } catch (e) {
       return false
@@ -127,7 +133,26 @@ class BandTubeTransport {
       return
     }
 
-    // Live video / Shorts frame chunks (isolated frameRx buffer)
+    // Stream v2 single-message video frame: V|<fid>|<b64>
+    if (str.startsWith('V|')) {
+      const p2 = str.indexOf('|', 2)
+      if (p2 > 2) {
+        this.writeFrame(str.slice(2, p2), str.slice(p2 + 1))
+      }
+      return
+    }
+
+    // Stream v2 single-message thumbnail: T|<idx>|<b64>
+    if (str.startsWith('T|')) {
+      const p2 = str.indexOf('|', 2)
+      if (p2 > 2) {
+        const idx = parseInt(str.slice(2, p2), 10)
+        if (!isNaN(idx)) this.writeThumb(idx, str.slice(p2 + 1))
+      }
+      return
+    }
+
+    // Legacy chunked frame fallback
     if (str.startsWith('FS|')) {
       const parts = str.split('|')
       const total = parseInt(parts[2], 10) || 0
@@ -158,7 +183,7 @@ class BandTubeTransport {
       return
     }
 
-    // Home thumbnail chunks (isolated thumbRx buffer)
+    // Legacy chunked thumbnail fallback
     if (str.startsWith('TS|')) {
       const parts = str.split('|')
       const idx = parseInt(parts[1], 10) || 0
@@ -224,12 +249,21 @@ class BandTubeTransport {
             demo: false
           }
           this.emit('now')
+        } else if (obj.t === 'details') {
+          this.details = {
+            desc: obj.desc || '',
+            views: obj.views || '',
+            likes: obj.likes || 'Like',
+            comments: Array.isArray(obj.comments) ? obj.comments : []
+          }
+          this.emit('details')
         } else if (obj.t === 'short') {
           this.shortState = {
             title: obj.title || 'YouTube Shorts',
             ch: obj.ch || '@YouTubeShorts',
             likes: obj.likes || 'Like',
             liked: !!obj.liked,
+            disliked: false,
             subbed: !!obj.subbed,
             play: obj.play !== false
           }
@@ -242,8 +276,9 @@ class BandTubeTransport {
   writeThumb(idx, b64) {
     try {
       const bytes = decodeBase64(b64)
-      const stamp = Date.now() % 10000
-      const uri = `internal://files/th_${idx}_${stamp}.jpg`
+      const slot = this.thumbToggle[idx] ? 0 : 1
+      this.thumbToggle[idx] = slot
+      const uri = `internal://files/th_${idx}_${slot}.jpg`
       file.writeArrayBuffer({
         uri,
         buffer: bytes,

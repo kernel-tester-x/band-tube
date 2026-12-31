@@ -74,7 +74,11 @@ export default {
   },
   onShow() {
     this.syncLocal()
-    transport.sendCmd('GET_FEED')
+    const now = Date.now()
+    if (!this._lastFeedReq || now - this._lastFeedReq > 5000) {
+      this._lastFeedReq = now
+      transport.sendCmd('GET_FEED')
+    }
   },
   onDestroy() {
     if (this._unsub) this._unsub()
@@ -105,7 +109,6 @@ export default {
   openShorts() {
     transport.haptic()
     transport.frameUri = '/common/img/thumb_placeholder.jpg'
-    transport.sendCmd('OPEN_SHORTS')
     router.push({ uri: '/pages/shorts' })
   },
   openVideo(idxOrEvt) {

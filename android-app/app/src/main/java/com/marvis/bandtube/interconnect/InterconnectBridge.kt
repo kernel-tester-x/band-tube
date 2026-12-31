@@ -38,6 +38,7 @@ class InterconnectBridge(
     // Hardware-paced FIFO queue: sends next BLE packet as soon as Xiaomi SDK completes current one
     private val sendQueue = ArrayDeque<QueuedMsg>()
     private var sendingInFlight = false
+    private val ctrlQueue = ArrayDeque<QueuedMsg>()
     private var sendWatchdog: Runnable? = null
 
     fun start() {
@@ -55,6 +56,7 @@ class InterconnectBridge(
         running = false
         main.removeCallbacksAndMessages(null)
         sendQueue.clear()
+        ctrlQueue.clear()
         sendingInFlight = false
         unregisterMessageListener()
         nodeId = null
@@ -80,7 +82,7 @@ class InterconnectBridge(
                     if (it.next().isFrameChunk) it.remove()
                 }
             }
-            sendQueue.addLast(QueuedMsg(text, isFrameChunk, onDone))
+            (if (isFrameChunk) sendQueue else ctrlQueue).addLast(QueuedMsg(text, isFrameChunk, onDone))
             pumpQueue()
         }
         return true
@@ -88,7 +90,7 @@ class InterconnectBridge(
 
     private fun pumpQueue() {
         if (sendingInFlight) return
-        val next = sendQueue.pollFirst() ?: return
+        val next = ctrlQueue.pollFirst() ?: sendQueue.pollFirst() ?: return
         val nid = nodeId ?: return
         val api = messageApi ?: return
 
