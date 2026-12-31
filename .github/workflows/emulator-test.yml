@@ -33,13 +33,13 @@ jobs:
       - name: Generate assets & build Band RPK
         run: |
           python3 scripts/gen_assets.py
-          cd band-app
+          cd band-quickapp
           npm install
           npx aiot release
 
       - name: Run headless VelaOS 5.0 emulator & capture 212x520 PNGs
         run: |
-          RPK=$(ls -t band-app/dist/*.rpk | head -1)
+          RPK=$(ls -t band-quickapp/dist/*.rpk | head -1)
           node scripts/emu_screenshot.js --rpk "$RPK" --out emu-screenshots
 
       - name: Upload 212x520 VelaOS Screenshots
