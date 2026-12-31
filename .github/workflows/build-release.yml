@@ -1,0 +1,105 @@
+name: Build & Release BandTube (APK + RPK)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+
+      - name: Download Xiaomi Interconnect SDK AAR
+        run: |
+          mkdir -p /tmp/xms_demo android-app/app/libs
+          curl -fSL "https://cdn.cnbj3-fusion.fds.api.mi-img.com/quickapp-vela/interconnect_dev_test_demo.zip" -o /tmp/xms_demo/demo.zip
+          unzip -q /tmp/xms_demo/demo.zip -d /tmp/xms_demo/unzipped
+          AAR_PATH=$(find /tmp/xms_demo/unzipped -name "xms-wearable-lib*.aar" | head -n 1)
+          cp "$AAR_PATH" android-app/app/libs/xms-wearable-lib_1.4_release.aar
+
+      - name: Generate Shared Signing Certificate (APK + RPK)
+        run: |
+          keytool -genkeypair -v \
+            -keystore android-app/app/band-tube.jks \
+            -storetype JKS \
+            -keyalg RSA -keysize 2048 -validity 3650 \
+            -alias bandtube \
+            -storepass bandtube123 -keypass bandtube123 \
+            -dname "CN=BandTube, OU=Dev, O=BandTube, L=City, ST=State, C=US"
+
+          cat << 'EOF' > android-app/keystore.properties
+          storeFile=band-tube.jks
+          storePassword=bandtube123
+          keyAlias=bandtube
+          keyPassword=bandtube123
+          EOF
+
+          keytool -importkeystore \
+            -srckeystore android-app/app/band-tube.jks \
+            -destkeystore /tmp/band-tube.p12 \
+            -srcstoretype JKS -deststoretype PKCS12 \
+            -srcstorepass bandtube123 -deststorepass bandtube123
+
+          mkdir -p band-quickapp/sign/debug band-quickapp/sign/release
+          openssl pkcs12 -in /tmp/band-tube.p12 -nocerts -nodes -passin pass:bandtube123 | openssl pkey -out band-quickapp/sign/release/private.pem
+          openssl pkcs12 -in /tmp/band-tube.p12 -clcerts -nokeys -passin pass:bandtube123 | openssl x509 -out band-quickapp/sign/release/certificate.pem
+          cp band-quickapp/sign/release/private.pem band-quickapp/sign/debug/private.pem
+          cp band-quickapp/sign/release/certificate.pem band-quickapp/sign/debug/certificate.pem
+
+      - name: Generate BandTube Logo and 24 FPS Demo Frames
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 scripts/gen_assets.py
+
+      - name: Build Android Companion APK
+        working-directory: android-app
+        run: gradle assembleRelease --no-daemon
+
+      - name: Build Mi Band 10 QuickApp RPK
+        working-directory: band-quickapp
+        run: |
+          npm install --no-audit --no-fund
+          npm run release
+
+      - name: Stage Release Files
+        run: |
+          mkdir -p release-out
+          cp android-app/app/build/outputs/apk/release/app-release.apk release-out/BandTube-MiBand10-v1.0.0.apk
+          RPK_PATH=$(find band-quickapp/dist -name "*.rpk" | head -n 1)
+          cp "$RPK_PATH" release-out/BandTube-MiBand10-v1.0.0.rpk
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-mb10
+          name: BandTube v1.0.0 (Mi Band 10 Live + 24 FPS Demo)
+          body: |
+            Matched-signature Android Companion APK + Mi Band 10 Vela QuickApp (.rpk).
+            - Live YouTube (`m.youtube.com` + 128x72 ACK-pipelined frame streaming + phone/earbud audio + Beat-Sync haptics)
+            - Native 24 FPS `<image-animator>` Offline Demo & Vertical Shorts + Landscape Fullscreen
+          files: |
+            release-out/BandTube-MiBand10-v1.0.0.apk
+            release-out/BandTube-MiBand10-v1.0.0.rpk
+          make_latest: true
