@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import java.lang.reflect.Proxy
 import java.nio.charset.StandardCharsets
+import java.util.ArrayDeque
 
 class InterconnectBridge(
     private val context: Context,
@@ -15,7 +16,14 @@ class InterconnectBridge(
     companion object {
         private const val TAG = "BandTubeBridge"
         private const val RETRY_MS = 5000L
+        private const val SEND_WATCHDOG_MS = 650L
     }
+
+    private data class QueuedMsg(
+        val text: String,
+        val isFrameChunk: Boolean,
+        val onDone: (() -> Unit)?
+    )
 
     private val main = Handler(Looper.getMainLooper())
     private var nodeApi: Any? = null
@@ -26,6 +34,11 @@ class InterconnectBridge(
     private var running = false
     private var listenerProxy: Any? = null
     private var retryCount = 0
+
+    // Hardware-paced FIFO queue: sends next BLE packet as soon as Xiaomi SDK completes current one
+    private val sendQueue = ArrayDeque<QueuedMsg>()
+    private var sendingInFlight = false
+    private var sendWatchdog: Runnable? = null
 
     fun start() {
         running = true
@@ -41,25 +54,87 @@ class InterconnectBridge(
     fun stop() {
         running = false
         main.removeCallbacksAndMessages(null)
+        sendQueue.clear()
+        sendingInFlight = false
         unregisterMessageListener()
         nodeId = null
     }
 
     fun isConnected(): Boolean = nodeId != null
 
-    fun send(text: String): Boolean {
-        val nid = nodeId ?: return false
-        val api = messageApi ?: return false
-        return try {
-            val bytes = text.toByteArray(StandardCharsets.UTF_8)
+    fun clearPendingFrames() {
+        main.post {
+            val it = sendQueue.iterator()
+            while (it.hasNext()) {
+                if (it.next().isFrameChunk) it.remove()
+            }
+        }
+    }
+
+    fun send(text: String, isFrameChunk: Boolean = false, onDone: (() -> Unit)? = null): Boolean {
+        if (nodeId == null || messageApi == null) return false
+        main.post {
+            if (sendQueue.size > 40) {
+                val it = sendQueue.iterator()
+                while (it.hasNext() && sendQueue.size > 20) {
+                    if (it.next().isFrameChunk) it.remove()
+                }
+            }
+            sendQueue.addLast(QueuedMsg(text, isFrameChunk, onDone))
+            pumpQueue()
+        }
+        return true
+    }
+
+    private fun pumpQueue() {
+        if (sendingInFlight) return
+        val next = sendQueue.pollFirst() ?: return
+        val nid = nodeId ?: return
+        val api = messageApi ?: return
+
+        sendingInFlight = true
+        val watchdog = Runnable {
+            if (sendingInFlight) {
+                sendingInFlight = false
+                next.onDone?.invoke()
+                pumpQueue()
+            }
+        }
+        sendWatchdog = watchdog
+        main.postDelayed(watchdog, SEND_WATCHDOG_MS)
+
+        try {
+            val bytes = next.text.toByteArray(StandardCharsets.UTF_8)
             val m = api.javaClass.methods.firstOrNull {
                 it.name == "sendMessage" && it.parameterTypes.size == 2 && it.parameterTypes[1] == ByteArray::class.java
-            } ?: return false
-            m.invoke(api, nid, bytes)
-            true
+            }
+            if (m == null) {
+                finishOne(watchdog, next.onDone)
+                return
+            }
+            val task = m.invoke(api, nid, bytes)
+            if (task != null) {
+                attachTask(
+                    task,
+                    onOk = { finishOne(watchdog, next.onDone) },
+                    onErr = { finishOne(watchdog, next.onDone) }
+                )
+            } else {
+                main.postDelayed({ finishOne(watchdog, next.onDone) }, 22L)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "send failed: ${e.message}")
-            false
+            finishOne(watchdog, next.onDone)
+        }
+    }
+
+    private fun finishOne(watchdog: Runnable, onDone: (() -> Unit)?) {
+        main.removeCallbacks(watchdog)
+        if (sendWatchdog === watchdog) {
+            sendingInFlight = false
+            sendWatchdog = null
+            onDone?.invoke()
+            pumpQueue()
         }
     }
 

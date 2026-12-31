@@ -6,13 +6,15 @@ import { decodeBase64 } from './base64'
 const DEFAULT_DEMO_FEED = [
   {
     id: 'demo_1',
-    title: 'Connect BandTube on phone for live YouTube',
-    channel: 'Offline Preview',
-    duration: '0:15',
+    title: 'Open BandTube on phone for live YouTube',
+    channel: 'Waiting for phone...',
+    duration: '',
     thumb: '/common/img/thumb_placeholder.jpg',
     demo: true
   }
 ]
+
+const RING_SLOTS = 8
 
 class BandTubeTransport {
   constructor() {
@@ -24,19 +26,25 @@ class BandTubeTransport {
       id: '',
       title: 'Loading YouTube...',
       channel: 'YouTube',
-      playing: false,
+      playing: true,
       currentTime: 0,
       duration: 0,
       demo: false
     }
+    this.shortState = {
+      title: 'Loading Shorts...',
+      ch: '@YouTubeShorts',
+      likes: 'Like',
+      liked: false,
+      subbed: false,
+      play: true
+    }
     this.frameUri = '/common/img/thumb_placeholder.jpg'
-    this.frameToggle = 0
-    this.rxFrameId = null
-    this.rxTarget = 'frame'
-    this.rxThumbIdx = -1
-    this.rxTotal = 0
-    this.rxChunks = []
-    this.rxCount = 0
+    this.frameSlot = 0
+
+    // Separate RX buffers so thumbnails & live video frames NEVER collide
+    this.frameRx = { id: null, total: 0, chunks: [], count: 0 }
+    this.thumbRx = { idx: -1, total: 0, chunks: [], count: 0 }
   }
 
   init() {
@@ -63,7 +71,7 @@ class BandTubeTransport {
       }
       this.conn.getReadyState({
         success: (res) => {
-          this.connected = res && res.status === 1
+          this.connected = !!(res && res.status === 1)
           this.emit('state')
           if (this.connected) this.sendCmd('HELLO')
         },
@@ -119,44 +127,65 @@ class BandTubeTransport {
       return
     }
 
-    // Live video frame chunks: FS|id|total, FD|id|idx|b64, FE|id
-    // Home thumbnail chunks:   TS|thumbIdx|total, TD|thumbIdx|idx|b64, TE|thumbIdx
-    if (str.startsWith('FS|') || str.startsWith('TS|')) {
+    // Live video / Shorts frame chunks (isolated frameRx buffer)
+    if (str.startsWith('FS|')) {
       const parts = str.split('|')
-      this.rxTarget = str.startsWith('TS|') ? 'thumb' : 'frame'
-      this.rxFrameId = parts[1]
-      this.rxThumbIdx = this.rxTarget === 'thumb' ? (parseInt(parts[1], 10) || 0) : -1
-      this.rxTotal = parseInt(parts[2], 10) || 0
-      this.rxChunks = new Array(this.rxTotal)
-      this.rxCount = 0
+      const total = parseInt(parts[2], 10) || 0
+      this.frameRx = { id: parts[1], total, chunks: new Array(total), count: 0 }
       return
     }
-    if (str.startsWith('FD|') || str.startsWith('TD|')) {
+    if (str.startsWith('FD|')) {
       const p1 = str.indexOf('|')
       const p2 = str.indexOf('|', p1 + 1)
       const p3 = str.indexOf('|', p2 + 1)
       if (p3 > 0) {
         const fid = str.slice(p1 + 1, p2)
         const idx = parseInt(str.slice(p2 + 1, p3), 10)
-        if (fid === this.rxFrameId && idx >= 0 && idx < this.rxTotal) {
-          if (this.rxChunks[idx] === undefined) this.rxCount++
-          this.rxChunks[idx] = str.slice(p3 + 1)
+        if (fid === this.frameRx.id && idx >= 0 && idx < this.frameRx.total) {
+          if (this.frameRx.chunks[idx] === undefined) this.frameRx.count++
+          this.frameRx.chunks[idx] = str.slice(p3 + 1)
         }
       }
       return
     }
-    if (str.startsWith('FE|') || str.startsWith('TE|')) {
+    if (str.startsWith('FE|')) {
       const fid = str.slice(3)
-      const isThumb = str.startsWith('TE|')
-      if (fid === this.rxFrameId && this.rxCount === this.rxTotal && this.rxTotal > 0) {
-        const fullB64 = this.rxChunks.join('')
-        if (isThumb) {
-          this.writeThumb(this.rxThumbIdx, fullB64)
-        } else {
-          this.writeFrame(fid, fullB64)
-        }
+      if (fid === this.frameRx.id && this.frameRx.count === this.frameRx.total && this.frameRx.total > 0) {
+        this.writeFrame(fid, this.frameRx.chunks.join(''))
       } else {
-        this.sendCmd(isThumb ? 'TA' : 'FA', fid)
+        this.sendCmd('FA', fid)
+      }
+      return
+    }
+
+    // Home thumbnail chunks (isolated thumbRx buffer)
+    if (str.startsWith('TS|')) {
+      const parts = str.split('|')
+      const idx = parseInt(parts[1], 10) || 0
+      const total = parseInt(parts[2], 10) || 0
+      this.thumbRx = { idx, total, chunks: new Array(total), count: 0 }
+      return
+    }
+    if (str.startsWith('TD|')) {
+      const p1 = str.indexOf('|')
+      const p2 = str.indexOf('|', p1 + 1)
+      const p3 = str.indexOf('|', p2 + 1)
+      if (p3 > 0) {
+        const tidx = parseInt(str.slice(p1 + 1, p2), 10)
+        const cidx = parseInt(str.slice(p2 + 1, p3), 10)
+        if (tidx === this.thumbRx.idx && cidx >= 0 && cidx < this.thumbRx.total) {
+          if (this.thumbRx.chunks[cidx] === undefined) this.thumbRx.count++
+          this.thumbRx.chunks[cidx] = str.slice(p3 + 1)
+        }
+      }
+      return
+    }
+    if (str.startsWith('TE|')) {
+      const tidx = parseInt(str.slice(3), 10)
+      if (tidx === this.thumbRx.idx && this.thumbRx.count === this.thumbRx.total && this.thumbRx.total > 0) {
+        this.writeThumb(tidx, this.thumbRx.chunks.join(''))
+      } else {
+        this.sendCmd('TA', String(tidx))
       }
       return
     }
@@ -166,13 +195,17 @@ class BandTubeTransport {
         const obj = JSON.parse(str)
         if (obj.t === 'feed' && Array.isArray(obj.items)) {
           if (obj.items.length > 0) {
-            this.feed = obj.items.map((it, idx) => ({
+            const oldById = {}
+            for (let i = 0; i < this.feed.length; i++) {
+              if (this.feed[i] && this.feed[i].id) oldById[this.feed[i].id] = this.feed[i].thumb
+            }
+            this.feed = obj.items.map((it) => ({
               id: it.id || '',
               title: it.title || 'YouTube Video',
               channel: it.channel || 'YouTube',
               duration: it.duration || '',
-              thumb: (this.feed[idx] && this.feed[idx].id === it.id && this.feed[idx].thumb)
-                ? this.feed[idx].thumb
+              thumb: (it.id && oldById[it.id] && oldById[it.id].indexOf('internal://') === 0)
+                ? oldById[it.id]
                 : '/common/img/thumb_placeholder.jpg',
               demo: false
             }))
@@ -182,15 +215,25 @@ class BandTubeTransport {
           this.emit('feed')
         } else if (obj.t === 'now') {
           this.nowPlaying = {
-            id: obj.id || '',
-            title: obj.title || 'YouTube Video',
-            channel: obj.ch || 'YouTube',
+            id: obj.id || this.nowPlaying.id || '',
+            title: obj.title || this.nowPlaying.title || 'YouTube Video',
+            channel: obj.ch || this.nowPlaying.channel || 'YouTube',
             playing: !!obj.play,
             currentTime: obj.cur || 0,
             duration: obj.dur || 0,
             demo: false
           }
           this.emit('now')
+        } else if (obj.t === 'short') {
+          this.shortState = {
+            title: obj.title || 'YouTube Shorts',
+            ch: obj.ch || '@YouTubeShorts',
+            likes: obj.likes || 'Like',
+            liked: !!obj.liked,
+            subbed: !!obj.subbed,
+            play: obj.play !== false
+          }
+          this.emit('short')
         }
       } catch (e) {}
     }
@@ -199,7 +242,7 @@ class BandTubeTransport {
   writeThumb(idx, b64) {
     try {
       const bytes = decodeBase64(b64)
-      const stamp = Date.now() % 1000
+      const stamp = Date.now() % 10000
       const uri = `internal://files/th_${idx}_${stamp}.jpg`
       file.writeArrayBuffer({
         uri,
@@ -223,8 +266,8 @@ class BandTubeTransport {
   writeFrame(fid, b64) {
     try {
       const bytes = decodeBase64(b64)
-      this.frameToggle = 1 - this.frameToggle
-      const uri = this.frameToggle === 0 ? 'internal://files/f0.jpg' : 'internal://files/f1.jpg'
+      this.frameSlot = (this.frameSlot + 1) % RING_SLOTS
+      const uri = `internal://files/vf_${this.frameSlot}.jpg`
       file.writeArrayBuffer({
         uri,
         buffer: bytes,

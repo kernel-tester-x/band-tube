@@ -1,31 +1,44 @@
 <template>
-  <div class="root">
-    <div class="top-bar">
-      <div class="back-pill" onclick="goBack">
-        <image class="sm-ic" src="/common/icons/back.png" />
-        <text class="back-txt">Shorts</text>
-      </div>
-    </div>
+  <div class="root" ontouchstart="onTouchStart" ontouchend="onTouchEnd">
+    <!-- Real Live 9:16 YouTube Shorts Viewport -->
+    <div class="stage">
+      <image class="short-img" src="{{frameUri}}" alt="blank" onclick="togglePlay" />
 
-    <div class="stage" onclick="togglePlay">
-      <image-animator id="shortAnim" class="short-img" images="{{shortFrames}}" duration="1s" iteration="infinite" />
-      <div class="pause-pill" if="{{!playing}}">
-        <image class="sm-ic" src="/common/icons/play.png" />
+      <!-- Top Pill-Safe Overlay Bar -->
+      <div class="top-bar">
+        <div class="back-pill" onclick="goBack">
+          <image class="sm-ic" src="/common/icons/back.png" />
+          <text class="back-txt">Shorts</text>
+        </div>
+        <div class="live-dot {{connected ? 'dot-live' : 'dot-off'}}"></div>
       </div>
-    </div>
 
-    <div class="info-box">
-      <text class="short-title">#miband10 #youtube</text>
-      <text class="short-sub">24 FPS Native Shorts</text>
-    </div>
-
-    <div class="action-row">
-      <div class="act-btn {{liked ? 'act-liked' : ''}}" onclick="toggleLike">
-        <image class="xs-ic" src="/common/icons/heart.png" />
-        <text class="act-txt">{{likes}}</text>
+      <!-- Center Pause Overlay -->
+      <div class="pause-pill" if="{{!playing}}" onclick="togglePlay">
+        <image class="play-ic" src="/common/icons/play.png" />
       </div>
-      <div class="act-btn {{subbed ? 'act-subbed' : ''}}" onclick="toggleSub">
-        <text class="act-txt">{{subbed ? 'Subbed' : 'Subscribe'}}</text>
+
+      <!-- Right-Side Interactive YouTube Shorts Action Bar -->
+      <div class="right-rail">
+        <div class="rail-btn {{liked ? 'rail-liked' : ''}}" onclick="toggleLike">
+          <image class="rail-ic" src="{{liked ? '/common/icons/like_on.png' : '/common/icons/heart.png'}}" />
+          <text class="rail-lbl">{{likes}}</text>
+        </div>
+        <div class="rail-btn" onclick="nextShort">
+          <image class="rail-ic" src="/common/icons/down.png" />
+          <text class="rail-lbl">Next</text>
+        </div>
+      </div>
+
+      <!-- Bottom-Left Creator + Title + Subscribe Overlay -->
+      <div class="bottom-overlay">
+        <div class="ch-row">
+          <text class="ch-txt">{{channel}}</text>
+          <div class="sub-pill {{subbed ? 'sub-on' : ''}}" onclick="toggleSub">
+            <text class="sub-txt">{{subbed ? 'Subbed' : 'Sub'}}</text>
+          </div>
+        </div>
+        <text class="short-title">{{title}}</text>
       </div>
     </div>
   </div>
@@ -35,73 +48,134 @@
 import router from '@system.router'
 import transport from '../../common/transport'
 
-function buildShortFrames() {
-  const arr = []
-  for (let i = 0; i < 24; i++) arr.push({ src: `/common/img/short_${i}.jpg` })
-  return arr
-}
-
 export default {
   private: {
+    connected: false,
     playing: true,
     liked: false,
-    likes: 128,
     subbed: false,
-    shortFrames: buildShortFrames()
+    likes: 'Like',
+    channel: '@Shorts',
+    title: 'Swipe up for next Short',
+    frameUri: '/common/img/thumb_placeholder.jpg',
+    touchX: 0,
+    touchY: 0,
+    swiped: false
+  },
+  onInit() {
+    this.connected = transport.connected
+    this.syncShort()
+
+    this._unsub = transport.subscribe((type, payload) => {
+      if (type === 'state') {
+        this.connected = transport.connected
+      } else if (type === 'short') {
+        this.syncShort()
+      } else if (type === 'frame' && payload) {
+        this.frameUri = payload
+      }
+    })
   },
   onShow() {
-    if (this.playing) this.startAnim()
+    this.syncShort()
+    transport.sendCmd('OPEN_SHORTS')
   },
-  startAnim() {
-    try {
-      const el = this.$element('shortAnim')
-      if (el && el.start) el.start()
-    } catch (e) {}
+  onHide() {
+    transport.sendCmd('STREAM_OFF')
   },
-  pauseAnim() {
-    try {
-      const el = this.$element('shortAnim')
-      if (el && el.pause) el.pause()
-    } catch (e) {}
+  onDestroy() {
+    transport.sendCmd('STREAM_OFF')
+    if (this._unsub) this._unsub()
+  },
+  syncShort() {
+    const s = transport.shortState
+    if (s) {
+      this.title = s.title || 'YouTube Shorts'
+      this.channel = s.ch || '@Shorts'
+      this.likes = s.likes || 'Like'
+      this.liked = !!s.liked
+      this.subbed = !!s.subbed
+      this.playing = s.play !== false
+    }
+    if (transport.frameUri) {
+      this.frameUri = transport.frameUri
+    }
   },
   goBack() {
     transport.haptic()
+    transport.sendCmd('STREAM_OFF')
     router.back()
   },
   togglePlay() {
+    if (this.swiped) {
+      this.swiped = false
+      return
+    }
     transport.haptic()
     this.playing = !this.playing
-    if (this.playing) this.startAnim()
-    else this.pauseAnim()
+    transport.sendCmd('PLAY_PAUSE')
+  },
+  nextShort() {
+    transport.haptic()
+    transport.sendCmd('SHORTS_NEXT')
+  },
+  prevShort() {
+    transport.haptic()
+    transport.sendCmd('SHORTS_PREV')
   },
   toggleLike() {
     transport.haptic()
     this.liked = !this.liked
-    this.likes += this.liked ? 1 : -1
+    transport.sendCmd('SHORTS_LIKE')
   },
   toggleSub() {
     transport.haptic()
     this.subbed = !this.subbed
+    transport.sendCmd('SHORTS_SUB')
+  },
+  onTouchStart(e) {
+    this.swiped = false
+    if (e && e.touches && e.touches.length > 0) {
+      this.touchX = e.touches[0].clientX
+      this.touchY = e.touches[0].clientY
+    }
+  },
+  onTouchEnd(e) {
+    if (!e || !e.changedTouches || e.changedTouches.length === 0) return
+    const dx = e.changedTouches[0].clientX - this.touchX
+    const dy = e.changedTouches[0].clientY - this.touchY
+    if (Math.abs(dy) > 34 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+      this.swiped = true
+      if (dy < 0) this.nextShort()
+      else this.prevShort()
+    }
   }
 }
 </script>
 
 <style>
-.root { width: 212px; height: 520px; background-color: #000000; flex-direction: column; align-items: center; padding-top: 46px; }
-.top-bar { width: 164px; flex-direction: row; justify-content: flex-start; align-items: center; margin-bottom: 10px; }
-.back-pill { flex-direction: row; align-items: center; height: 28px; }
-.sm-ic { width: 18px; height: 18px; margin-right: 4px; }
-.xs-ic { width: 14px; height: 14px; margin-right: 4px; }
-.back-txt { color: #FFFFFF; font-size: 15px; font-weight: bold; }
-.stage { width: 184px; height: 256px; border-radius: 18px; background-color: #121216; overflow: hidden; justify-content: center; align-items: center; position: relative; }
-.short-img { width: 184px; height: 256px; object-fit: cover; }
-.pause-pill { position: absolute; width: 46px; height: 46px; border-radius: 23px; background-color: rgba(0, 0, 0, 0.72); justify-content: center; align-items: center; }
-.info-box { width: 184px; flex-direction: column; margin-top: 10px; }
-.short-title { color: #FFFFFF; font-size: 14px; font-weight: bold; }
-.short-sub { color: #9E9E9E; font-size: 12px; margin-top: 2px; }
-.action-row { width: 184px; flex-direction: row; justify-content: space-between; margin-top: 14px; }
-.act-btn { width: 88px; height: 38px; border-radius: 19px; background-color: #1C1C1E; flex-direction: row; justify-content: center; align-items: center; }
-.act-liked { background-color: #FF0000; }
-.act-subbed { background-color: #2E7D32; }
-.act-txt { color: #FFFFFF; font-size: 12px; font-weight: bold; }
+.root { width: 212px; height: 520px; background-color: #000000; flex-direction: column; align-items: center; }
+.stage { width: 212px; height: 520px; position: relative; background-color: #0A0A0D; justify-content: center; align-items: center; }
+.short-img { width: 212px; height: 520px; object-fit: cover; }
+.top-bar { position: absolute; top: 44px; left: 24px; width: 164px; flex-direction: row; justify-content: space-between; align-items: center; }
+.back-pill { flex-direction: row; align-items: center; height: 28px; padding-left: 6px; padding-right: 10px; border-radius: 14px; background-color: rgba(0, 0, 0, 0.58); }
+.sm-ic { width: 16px; height: 16px; margin-right: 4px; }
+.back-txt { color: #FFFFFF; font-size: 13px; font-weight: bold; }
+.live-dot { width: 10px; height: 10px; border-radius: 5px; }
+.dot-live { background-color: #30D158; }
+.dot-off { background-color: #FF9F0A; }
+.pause-pill { position: absolute; width: 52px; height: 52px; border-radius: 26px; background-color: rgba(0, 0, 0, 0.72); justify-content: center; align-items: center; }
+.play-ic { width: 24px; height: 24px; }
+.right-rail { position: absolute; right: 10px; bottom: 118px; flex-direction: column; align-items: center; }
+.rail-btn { width: 42px; height: 48px; border-radius: 21px; background-color: rgba(0, 0, 0, 0.56); flex-direction: column; justify-content: center; align-items: center; margin-bottom: 10px; }
+.rail-liked { background-color: rgba(255, 0, 0, 0.85); }
+.rail-ic { width: 18px; height: 18px; }
+.rail-lbl { color: #FFFFFF; font-size: 9px; font-weight: bold; margin-top: 2px; }
+.bottom-overlay { position: absolute; left: 16px; right: 16px; bottom: 48px; padding: 8px; border-radius: 12px; background-color: rgba(0, 0, 0, 0.58); flex-direction: column; }
+.ch-row { flex-direction: row; justify-content: space-between; align-items: center; }
+.ch-txt { width: 112px; color: #FFFFFF; font-size: 12px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.sub-pill { padding-left: 8px; padding-right: 8px; height: 20px; border-radius: 10px; background-color: #FF0000; justify-content: center; align-items: center; }
+.sub-on { background-color: #3A3A3C; }
+.sub-txt { color: #FFFFFF; font-size: 10px; font-weight: bold; }
+.short-title { width: 164px; color: #EBEBF5; font-size: 11px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
 </style>
