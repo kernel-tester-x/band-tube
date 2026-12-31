@@ -43,16 +43,22 @@
 
 <script>
 import router from '@system.router'
-import transport from '../../common/transport'
+function getT(vm) {
+  const t = vm && vm.$app && vm.$app.$def && vm.$app.$def.transport
+  if (t && !t.conn) t.init()
+  return t
+}
 
 export default {
   private: {
     connected: false,
     feed: []
   },
+  _t() { return getT(this) },
   onInit() {
+    this._t().init()
     this.syncLocal()
-    this._unsub = transport.subscribe((type) => {
+    this._unsub = this._t().subscribe((type) => {
       if (type === 'state' || type === 'feed') {
         this.syncLocal()
       }
@@ -63,37 +69,37 @@ export default {
     const now = Date.now()
     if (!this._lastFeedReq || now - this._lastFeedReq > 5000) {
       this._lastFeedReq = now
-      transport.sendCmd('GET_FEED')
+      this._t().sendCmd('GET_FEED')
     }
   },
   onDestroy() {
     if (this._unsub) this._unsub()
   },
   syncLocal() {
-    this.connected = transport.connected
-    this.feed = transport.feed.map((x) => Object.assign({}, x))
+    this.connected = this._t().connected
+    this.feed = this._t().feed.map((x) => Object.assign({}, x))
   },
   requestSync() {
-    transport.haptic()
-    transport.init()
-    transport.sendCmd('GET_FEED')
+    this._t().haptic()
+    this._t().init()
+    this._t().sendCmd('GET_FEED')
   },
   loadMore() {
-    transport.haptic()
+    this._t().haptic()
     if (!this.connected) {
-      transport.init()
-      transport.sendCmd('GET_FEED')
+      this._t().init()
+      this._t().sendCmd('GET_FEED')
     } else {
-      transport.sendCmd('MORE_FEED')
+      this._t().sendCmd('MORE_FEED')
     }
   },
   openShorts() {
-    transport.haptic()
-    transport.frameUri = '/common/img/thumb_placeholder.jpg'
+    this._t().haptic()
+    this._t().frameUri = '/common/img/thumb_placeholder.jpg'
     router.push({ uri: '/pages/shorts' })
   },
   openVideo(idxOrEvt) {
-    transport.haptic()
+    this._t().haptic()
     let idx = 0
     if (typeof idxOrEvt === 'number') {
       idx = idxOrEvt
@@ -102,13 +108,13 @@ export default {
     } else if (idxOrEvt && idxOrEvt.target && idxOrEvt.target.attr) {
       idx = parseInt(idxOrEvt.target.attr.dataIdx, 10) || 0
     }
-    const item = this.feed[idx] || transport.feed[idx] || transport.feed[0]
+    const item = this.feed[idx] || this._t().feed[idx] || this._t().feed[0]
     if (!item || (item.demo && !this.connected)) {
-      transport.init()
-      transport.sendCmd('GET_FEED')
+      this._t().init()
+      this._t().sendCmd('GET_FEED')
       return
     }
-    transport.nowPlaying = {
+    this._t().nowPlaying = {
       id: item.id || '',
       title: item.title || 'YouTube Video',
       channel: item.channel || 'YouTube',
@@ -117,9 +123,9 @@ export default {
       duration: 0,
       demo: false
     }
-    transport.frameUri = item.thumb || '/common/img/thumb_placeholder.jpg'
+    this._t().frameUri = item.thumb || '/common/img/thumb_placeholder.jpg'
     if (item.id) {
-      transport.sendCmd('OPEN', item.id)
+      this._t().sendCmd('OPEN', item.id)
     }
     router.push({
       uri: '/pages/player',

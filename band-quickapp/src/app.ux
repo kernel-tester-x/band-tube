@@ -2,11 +2,12 @@
 import transport from './common/transport'
 
 export default {
+  transport,
   onCreate() {
-    transport.init()
+    this.transport.init()
   },
   onDestroy() {
-    transport.destroy()
+    this.transport.destroy()
   }
 }
 </script>

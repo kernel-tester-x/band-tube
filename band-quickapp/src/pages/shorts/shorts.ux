@@ -65,7 +65,7 @@
         </div>
       </div>
       <scroll class="sheet-scroll" scroll-y="true">
-        <div class="comm-item" for="{{c in comments}}">
+        <div class="comm-item" for="c in comments">
           <text class="comm-txt">{{c}}</text>
         </div>
         <text class="sheet-empty" if="{{comments.length === 0}}">Loading Shorts comments...</text>
@@ -76,7 +76,11 @@
 
 <script>
 import router from '@system.router'
-import transport from '../../common/transport'
+function getT(vm) {
+  const t = vm && vm.$app && vm.$app.$def && vm.$app.$def.transport
+  if (t && !t.conn) t.init()
+  return t
+}
 
 export default {
   private: {
@@ -93,16 +97,17 @@ export default {
     showComments: false,
     comments: []
   },
+  _t() { return getT(this) },
   onInit() {
     this.syncShort()
-    this._unsub = transport.subscribe((type, payload) => {
+    this._unsub = this._t().subscribe((type, payload) => {
       if (type === 'frame' && payload) {
         this.frameUri = payload
       } else if (type === 'short') {
         this.syncShort()
       } else if (type === 'details') {
-        this.comments = (transport.details && Array.isArray(transport.details.comments))
-          ? transport.details.comments.slice()
+        this.comments = (this._t().details && Array.isArray(this._t().details.comments))
+          ? this._t().details.comments.slice()
           : []
       }
     })
@@ -111,16 +116,21 @@ export default {
     this.syncShort()
     if (!this._opened) {
       this._opened = true
-      transport.sendCmd('OPEN_SHORTS')
+      this._t().sendCmd('OPEN_SHORTS')
+    } else {
+      this._t().sendCmd('STREAM_ON')
     }
+  },
+  onHide() {
+    this._t().sendCmd('STOP_STREAM')
   },
   onDestroy() {
     if (this._unsub) this._unsub()
-    transport.sendCmd('STOP_STREAM')
+    this._t().sendCmd('STOP_STREAM')
   },
   syncShort() {
-    const s = transport.shortState || {}
-    this.frameUri = transport.frameUri || '/common/img/thumb_placeholder.jpg'
+    const s = this._t().shortState || {}
+    this.frameUri = this._t().frameUri || '/common/img/thumb_placeholder.jpg'
     this.title = s.title || 'YouTube Shorts'
     this.ch = s.ch || '@YouTubeShorts'
     this.likes = s.likes || 'Like'
@@ -141,54 +151,54 @@ export default {
     }
   },
   togglePlay() {
-    transport.haptic()
+    this._t().haptic()
     this.play = !this.play
-    transport.sendCmd('PLAY_PAUSE')
+    this._t().sendCmd('PLAY_PAUSE')
   },
   nextShort() {
-    transport.haptic()
+    this._t().haptic()
     this.disliked = false
-    transport.sendCmd('SHORTS_NEXT')
+    this._t().sendCmd('SHORTS_NEXT')
   },
   prevShort() {
-    transport.haptic()
+    this._t().haptic()
     this.disliked = false
-    transport.sendCmd('SHORTS_PREV')
+    this._t().sendCmd('SHORTS_PREV')
   },
   tapLike() {
-    transport.haptic()
+    this._t().haptic()
     this.liked = !this.liked
     if (this.liked) this.disliked = false
     this.likeIcon = this.liked ? '/common/icons/like_on.png' : '/common/icons/heart.png'
-    transport.sendCmd('SHORTS_LIKE')
+    this._t().sendCmd('SHORTS_LIKE')
   },
   tapDislike() {
-    transport.haptic()
+    this._t().haptic()
     this.disliked = !this.disliked
     if (this.disliked) {
       this.liked = false
       this.likeIcon = '/common/icons/heart.png'
     }
-    transport.sendCmd('SHORTS_DISLIKE')
+    this._t().sendCmd('SHORTS_DISLIKE')
   },
   tapSub() {
-    transport.haptic()
+    this._t().haptic()
     this.subbed = !this.subbed
     this.subLabel = this.subbed ? 'Subscribed' : 'Subscribe'
-    transport.sendCmd('SHORTS_SUB')
+    this._t().sendCmd('SHORTS_SUB')
   },
   openComments() {
-    transport.haptic()
+    this._t().haptic()
     this.showComments = true
-    transport.sendCmd('GET_DETAILS')
+    this._t().sendCmd('GET_DETAILS')
   },
   closeComments() {
-    transport.haptic()
+    this._t().haptic()
     this.showComments = false
   },
   goBack() {
-    transport.haptic()
-    transport.sendCmd('STOP_STREAM')
+    this._t().haptic()
+    this._t().sendCmd('STOP_STREAM')
     router.back()
   }
 }
@@ -279,9 +289,9 @@ export default {
 }
 .bottom-info {
   position: absolute;
-  left: 10px;
-  bottom: 38px;
-  width: 152px;
+  left: 16px;
+  bottom: 52px;
+  width: 144px;
   flex-direction: column;
 }
 .ch-line {

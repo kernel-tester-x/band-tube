@@ -47,6 +47,12 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var canvasTainted = false
     private val inFlight = LinkedHashMap<String, Long>() // fid -> sentAt; main thread only
     @Volatile private var pipeFull = false
+    private var lastJpeg: ByteArray? = null
+    private var statAcks = 0
+    private var statBytes = 0
+    private var statRtt = 0L
+    private var statLost = 0
+    private var statSince = System.currentTimeMillis()
     private var lastSentFeedIds = ""
     private var lastNowJson = ""
     private var lastShortJson = ""
@@ -70,6 +76,7 @@ class MainActivity : AppCompatActivity() {
                         syncPlaybackState()
                     }
                     expireFrames()
+                    showStats()
                     if (canvasTainted) {
                         capturePixelCopyFallback()
                     } else {
@@ -91,6 +98,12 @@ class MainActivity : AppCompatActivity() {
         btnHaptic = findViewById(R.id.btn_haptic)
         webView = findViewById(R.id.webview)
 
+        tvStatus.setOnClickListener {
+            canvasTainted = !canvasTainted
+            lastJpeg = null
+            tvStatus.text = if (canvasTainted) "v3.3 capture: PixelCopy" else "v3.3 capture: canvas"
+            if (streamActive) { if (canvasTainted) capturePixelCopyFallback() else runJs(CAPTURE_JS) }
+        }
         btnHaptic.text = "Muted"
         btnHaptic.setOnClickListener {
             mutedPlayback = !mutedPlayback
@@ -130,7 +143,7 @@ class MainActivity : AppCompatActivity() {
         bridge = InterconnectBridge(
             context = this,
             onStatus = { connected, text ->
-                tvStatus.text = text
+                tvStatus.text = "v3.3 | $text"
                 if (connected) {
                     main.postDelayed({ syncFeedToBand(force = true) }, 500L)
                 }
@@ -163,6 +176,7 @@ class MainActivity : AppCompatActivity() {
         val cmd = o?.optString("c") ?: raw.substringBefore('|')
         val arg = o?.optString("a") ?: raw.substringAfter('|', "")
 
+        if (cmd != "FA" && cmd != "TA") tvStatus.text = "v3.3 | rx: $cmd"
         when (cmd) {
             "HELLO", "GET_FEED" -> {
                 streamActive = false
@@ -202,6 +216,7 @@ class MainActivity : AppCompatActivity() {
             "STREAM_ON" -> {
                 streamActive = true
                 inFlight.clear()
+                lastJpeg = null
                 pipeFull = false
                 sendingThumb = false
                 if (canvasTainted) capturePixelCopyFallback() else runJs(CAPTURE_JS)
@@ -212,6 +227,7 @@ class MainActivity : AppCompatActivity() {
                 pumpNextThumbnail()
             }
             "FA" -> {
+                inFlight[arg]?.let { statRtt += System.currentTimeMillis() - it; statAcks++ }
                 if (inFlight.containsKey(arg)) {
                     val it = inFlight.keys.iterator()
                     while (it.hasNext()) { val k = it.next(); it.remove(); if (k == arg) break }
@@ -231,6 +247,7 @@ class MainActivity : AppCompatActivity() {
                     streamMode = "video"
                     streamActive = true
                     inFlight.clear()
+                lastJpeg = null
                     pipeFull = false
                     sendingThumb = false
                     bridge.clearPendingFrames()
@@ -255,6 +272,7 @@ class MainActivity : AppCompatActivity() {
                 streamMode = "shorts"
                 streamActive = true
                 inFlight.clear()
+                lastJpeg = null
                 pipeFull = false
                 sendingThumb = false
                 bridge.clearPendingFrames()
@@ -267,6 +285,7 @@ class MainActivity : AppCompatActivity() {
                 streamMode = "shorts"
                 streamActive = true
                 inFlight.clear()
+                lastJpeg = null
                 pipeFull = false
                 bridge.clearPendingFrames()
                 lastShortJson = ""
@@ -286,6 +305,7 @@ class MainActivity : AppCompatActivity() {
                 streamMode = "shorts"
                 streamActive = true
                 inFlight.clear()
+                lastJpeg = null
                 pipeFull = false
                 bridge.clearPendingFrames()
                 lastShortJson = ""
@@ -611,8 +631,16 @@ class MainActivity : AppCompatActivity() {
                 val rawBmp = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
                 PixelCopy.request(window, Rect(rx, ry, rx + rw, ry + rh), rawBmp, { code ->
                     if (code == PixelCopy.SUCCESS && streamActive) {
-                        var scaled = Bitmap.createScaledBitmap(rawBmp, if (fullscreen && streamMode != "shorts") targetH else targetW, if (fullscreen && streamMode != "shorts") targetW else targetH, true)
-                        rawBmp.recycle()
+                        val turn = fullscreen && streamMode != "shorts"
+                        val ow = if (turn) targetH else targetW
+                        val oh = if (turn) targetW else targetH
+                        val k = maxOf(ow.toFloat() / rawBmp.width, oh.toFloat() / rawBmp.height)
+                        val cw = (ow / k).toInt().coerceIn(1, rawBmp.width)
+                        val ch = (oh / k).toInt().coerceIn(1, rawBmp.height)
+                        val crop = Bitmap.createBitmap(rawBmp, (rawBmp.width - cw) / 2, (rawBmp.height - ch) / 2, cw, ch)
+                        var scaled = Bitmap.createScaledBitmap(crop, ow, oh, true)
+                        if (crop !== rawBmp && crop !== scaled) crop.recycle()
+                        if (rawBmp !== scaled) rawBmp.recycle()
                         if (fullscreen && streamMode != "shorts") {
                             val m = android.graphics.Matrix().apply { postRotate(90f) }
                             val rot = Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, m, true)
@@ -659,7 +687,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun expireFrames() {
         val now = System.currentTimeMillis()
+        val before = inFlight.size
         inFlight.values.removeAll { now - it > 1500L }
+        if (inFlight.size < before) { statLost += before - inFlight.size; lastJpeg = null }
         pipeFull = inFlight.size >= WINDOW
     }
 
@@ -683,13 +713,27 @@ class MainActivity : AppCompatActivity() {
         expireFrames()
         if (pipeFull) return
         val small = stripApp(jpeg)
+        if (small.contentEquals(lastJpeg)) return // paused or static: keep the link free for taps
         val fid = frameSeq.incrementAndGet().toString()
         val msg = "V|$fid|" + Base64.encodeToString(small, Base64.NO_WRAP)
         if (bridge.send(msg, isFrameChunk = true)) {
             inFlight[fid] = System.currentTimeMillis()
+            lastJpeg = small
+            statBytes += msg.length
             pipeFull = inFlight.size >= WINDOW
             android.util.Log.d("BandTubeFrame", "fid=$fid jpeg=${jpeg.size} sent=${msg.length}")
         }
+    }
+
+    private fun showStats() {
+        val now = System.currentTimeMillis()
+        val secs = (now - statSince) / 1000.0
+        if (secs < 2.0) return
+        val method = if (canvasTainted) "PixelCopy" else "canvas"
+        val ack = if (statAcks > 0) statRtt / statAcks else 0L
+        tvStatus.text = String.format(java.util.Locale.US, "v3.3 %s | %.1f fps | %.1f KB/s | ack %d ms | lost %d",
+            method, statAcks / secs, statBytes / 1024.0 / secs, ack, statLost)
+        statAcks = 0; statBytes = 0; statRtt = 0L; statSince = now
     }
 
     private fun sendThumb(idx: Int, jpeg: ByteArray) {
@@ -734,11 +778,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun unquoteJs(raw: String?): String? {
         if (raw == null || raw == "null") return null
-        if (raw.length >= 2 && raw.startsWith("\"") && raw.endsWith("\"")) {
-            return raw.substring(1, raw.length - 1)
-                .replace("\\\"", "\"")
-                .replace("\\\\", "\\")
-        }
-        return raw
+        return runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull() ?: raw
     }
 }
