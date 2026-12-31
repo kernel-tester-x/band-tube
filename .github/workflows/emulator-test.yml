@@ -1,0 +1,50 @@
+name: VelaOS Emulator Screenshot Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Android platform-tools (adb) and Pillow
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq android-tools-adb libpulse0 libnss3 libgl1
+          pip install pillow
+
+      - name: Cache Xiaomi Vela SDK & vela-watch-5.0 image
+        uses: actions/cache@v4
+        with:
+          path: ~/.vela/sdk
+          key: vela-sdk-watch5-20250716
+
+      - name: Generate assets & build Band RPK
+        run: |
+          python3 scripts/gen_assets.py
+          cd band-app
+          npm install
+          npx aiot release
+
+      - name: Run headless VelaOS 5.0 emulator & capture 212x520 PNGs
+        run: |
+          RPK=$(ls -t band-app/dist/*.rpk | head -1)
+          node scripts/emu_screenshot.js --rpk "$RPK" --out emu-screenshots
+
+      - name: Upload 212x520 VelaOS Screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vela-emulator-screenshots
+          path: emu-screenshots/
