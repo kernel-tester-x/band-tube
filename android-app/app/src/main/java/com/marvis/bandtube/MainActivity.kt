@@ -21,7 +21,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scrollLogs: ScrollView
     private lateinit var btnMute: Button
 
-    private val stateListener = {
+    private val stateListener: () -> Unit = {
         tvStatus.text = BandTubeState.statusText
         tvHint.text = "Headless mode: switch apps or lock screen — band keeps playing"
         btnMute.text = if (BandTubeState.muted) "Muted" else "Sound"
