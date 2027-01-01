@@ -3,6 +3,9 @@ import file from '@system.file'
 import vibrator from '@system.vibrator'
 import { decodeBase64 } from './base64'
 
+let brightness = null
+try { brightness = require('@system.brightness') } catch (e) {}
+
 const DEFAULT_DEMO_FEED = [
   {
     id: 'demo_1',
@@ -19,6 +22,7 @@ class BandTubeTransport {
     this.conn = null
     this.connected = false
     this.listeners = []
+    this._screenKept = false
     this.feed = DEFAULT_DEMO_FEED.slice()
     this.nowPlaying = {
       id: '',
@@ -52,6 +56,15 @@ class BandTubeTransport {
     this.thumbUriByIdx = {}
     this.frameRx = { id: null, total: 0, chunks: [], count: 0 }
     this.thumbRx = { idx: -1, total: 0, chunks: [], count: 0 }
+  }
+
+  keepScreenOn(on) {
+    const want = !!on
+    if (!brightness || this._screenKept === want) return
+    this._screenKept = want
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: want })
+    } catch (e) {}
   }
 
   init() {
@@ -112,6 +125,7 @@ class BandTubeTransport {
   }
 
   destroy() {
+    this.keepScreenOn(false)
     this.listeners = []
     while (this.recentFrameUris.length > 0) {
       const old = this.recentFrameUris.shift()

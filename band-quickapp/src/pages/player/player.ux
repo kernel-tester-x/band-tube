@@ -9,6 +9,9 @@
             <image class="ic-sm" src="/common/icons/close.png" />
           </div>
           <text class="fs-time">{{timeStr}}</text>
+          <div class="hud-btn" onclick="rotateFs">
+            <text class="rot-lbl">90</text>
+          </div>
         </div>
         <div class="fs-center">
           <div class="hud-circle" onclick="seekBack">
@@ -53,7 +56,7 @@
             <text class="p-time">{{timeStr}}</text>
           </div>
         </div>
-        <!-- Always-visible YouTube red progress bar -->
+        <!-- Always-visible YouTube red progress bar (absolute so it never squishes video-img) -->
         <div class="prog-bg">
           <div class="prog-fill" style="width: {{progPx}}px;"></div>
         </div>
@@ -175,6 +178,12 @@ function fmtTime(sec) {
   return m + ':' + (r < 10 ? '0' + r : r)
 }
 
+function stopEvt(evt) {
+  if (evt && typeof evt.stopPropagation === 'function') {
+    try { evt.stopPropagation() } catch (e) {}
+  }
+}
+
 export default {
   private: {
     frameUri: '/common/img/thumb_placeholder.jpg',
@@ -222,6 +231,7 @@ export default {
     })
   },
   onShow() {
+    this._t().keepScreenOn(true)
     this.syncNow()
     this.syncUpNext()
     this._t().sendCmd('FULLSCREEN', this.isFs ? '1' : '0')
@@ -230,9 +240,11 @@ export default {
     this.scheduleHudHide()
   },
   onHide() {
+    this._t().keepScreenOn(false)
     this._t().sendCmd('STOP_STREAM')
   },
   onDestroy() {
+    this._t().keepScreenOn(false)
     if (this._hudTimer) clearTimeout(this._hudTimer)
     if (this._unsub) this._unsub()
     this._t().sendCmd('FULLSCREEN', '0')
@@ -284,7 +296,8 @@ export default {
     this.showHud = !this.showHud
     if (this.showHud) this.scheduleHudHide()
   },
-  togglePlay() {
+  togglePlay(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.playing = !this.playing
     this.playIcon = this.playing ? '/common/icons/pause.png' : '/common/icons/play.png'
@@ -292,30 +305,41 @@ export default {
     this.showHud = true
     this.scheduleHudHide()
   },
-  seekBack() {
+  seekBack(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this._t().sendCmd('SEEK', '-10')
     this.showHud = true
     this.scheduleHudHide()
   },
-  seekFwd() {
+  seekFwd(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this._t().sendCmd('SEEK', '10')
     this.showHud = true
     this.scheduleHudHide()
   },
-  enterFs() {
+  enterFs(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.isFs = true
     this.showHud = true
     this._t().sendCmd('FULLSCREEN', '1')
     this.scheduleHudHide()
   },
-  exitFs() {
+  exitFs(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.isFs = false
     this.showHud = true
     this._t().sendCmd('FULLSCREEN', '0')
+    this.scheduleHudHide()
+  },
+  rotateFs(evt) {
+    stopEvt(evt)
+    this._t().haptic()
+    this._t().sendCmd('ROTATE_FS')
+    this.showHud = true
     this.scheduleHudHide()
   },
   tapLike() {
@@ -386,7 +410,8 @@ export default {
     this._t().sendCmd('OPEN', item.id)
     setTimeout(() => this._t().sendCmd('GET_DETAILS'), 2200)
   },
-  goBack() {
+  goBack(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this._t().sendCmd('STOP_STREAM')
     router.back()
@@ -412,11 +437,12 @@ export default {
   height: 122px;
   margin-top: 38px;
   background-color: #111114;
+  flex-direction: column;
   position: relative;
 }
 .video-img {
   width: 212px;
-  height: 119px;
+  height: 122px;
   object-fit: cover;
 }
 .player-scrim {
@@ -484,6 +510,9 @@ export default {
   font-weight: bold;
 }
 .prog-bg {
+  position: absolute;
+  left: 0px;
+  bottom: 0px;
   width: 212px;
   height: 3px;
   background-color: #333338;
@@ -801,6 +830,11 @@ export default {
 .fs-time {
   color: #FFFFFF;
   font-size: 11px;
+  font-weight: bold;
+}
+.rot-lbl {
+  color: #FFFFFF;
+  font-size: 10px;
   font-weight: bold;
 }
 .fs-center {

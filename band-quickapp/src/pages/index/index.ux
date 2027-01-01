@@ -65,14 +65,19 @@ export default {
     })
   },
   onShow() {
+    this._t().keepScreenOn(true)
     this.syncLocal()
     const now = Date.now()
-    if (!this._lastFeedReq || now - this._lastFeedReq > 5000) {
+    if (!this._lastFeedReq || now - this._lastFeedReq > 4000) {
       this._lastFeedReq = now
       this._t().sendCmd('GET_FEED')
     }
   },
+  onHide() {
+    this._t().keepScreenOn(false)
+  },
   onDestroy() {
+    this._t().keepScreenOn(false)
     if (this._unsub) this._unsub()
   },
   syncLocal() {

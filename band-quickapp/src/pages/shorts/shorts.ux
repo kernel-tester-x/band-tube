@@ -82,6 +82,12 @@ function getT(vm) {
   return t
 }
 
+function stopEvt(evt) {
+  if (evt && typeof evt.stopPropagation === 'function') {
+    try { evt.stopPropagation() } catch (e) {}
+  }
+}
+
 export default {
   private: {
     frameUri: '/common/img/thumb_placeholder.jpg',
@@ -113,6 +119,7 @@ export default {
     })
   },
   onShow() {
+    this._t().keepScreenOn(true)
     this.syncShort()
     if (!this._opened) {
       this._opened = true
@@ -122,9 +129,11 @@ export default {
     }
   },
   onHide() {
+    this._t().keepScreenOn(false)
     this._t().sendCmd('STOP_STREAM')
   },
   onDestroy() {
+    this._t().keepScreenOn(false)
     if (this._unsub) this._unsub()
     this._t().sendCmd('STOP_STREAM')
   },
@@ -155,24 +164,32 @@ export default {
     this.play = !this.play
     this._t().sendCmd('PLAY_PAUSE')
   },
-  nextShort() {
+  nextShort(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.disliked = false
+    this.play = true
+    this.title = 'Loading next Short...'
     this._t().sendCmd('SHORTS_NEXT')
   },
-  prevShort() {
+  prevShort(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.disliked = false
+    this.play = true
+    this.title = 'Loading previous Short...'
     this._t().sendCmd('SHORTS_PREV')
   },
-  tapLike() {
+  tapLike(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.liked = !this.liked
     if (this.liked) this.disliked = false
     this.likeIcon = this.liked ? '/common/icons/like_on.png' : '/common/icons/heart.png'
     this._t().sendCmd('SHORTS_LIKE')
   },
-  tapDislike() {
+  tapDislike(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.disliked = !this.disliked
     if (this.disliked) {
@@ -181,22 +198,26 @@ export default {
     }
     this._t().sendCmd('SHORTS_DISLIKE')
   },
-  tapSub() {
+  tapSub(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.subbed = !this.subbed
     this.subLabel = this.subbed ? 'Subscribed' : 'Subscribe'
     this._t().sendCmd('SHORTS_SUB')
   },
-  openComments() {
+  openComments(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.showComments = true
     this._t().sendCmd('GET_DETAILS')
   },
-  closeComments() {
+  closeComments(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.showComments = false
   },
-  goBack() {
+  goBack(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this._t().sendCmd('STOP_STREAM')
     router.back()
@@ -289,13 +310,16 @@ export default {
 }
 .bottom-info {
   position: absolute;
-  left: 16px;
-  bottom: 52px;
-  width: 144px;
+  left: 12px;
+  bottom: 48px;
+  width: 148px;
+  padding: 6px;
+  border-radius: 10px;
+  background-color: rgba(0, 0, 0, 0.45);
   flex-direction: column;
 }
 .ch-line {
-  width: 152px;
+  width: 136px;
   flex-direction: row;
   align-items: center;
   margin-bottom: 4px;
@@ -304,15 +328,15 @@ export default {
   color: #FFFFFF;
   font-size: 11px;
   font-weight: bold;
-  max-width: 86px;
+  max-width: 74px;
   lines: 1;
   text-overflow: ellipsis;
 }
 .sub-pill {
   height: 20px;
-  padding-left: 8px;
-  padding-right: 8px;
-  margin-left: 6px;
+  padding-left: 7px;
+  padding-right: 7px;
+  margin-left: 5px;
   border-radius: 10px;
   background-color: #FFFFFF;
   justify-content: center;
@@ -330,7 +354,7 @@ export default {
   color: #FFFFFF;
 }
 .caption {
-  width: 152px;
+  width: 136px;
   color: #FFFFFF;
   font-size: 11px;
   lines: 2;
