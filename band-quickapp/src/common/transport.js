@@ -167,6 +167,12 @@ class BandTubeTransport {
       this.emit('state')
     }
 
+    const probe = str.indexOf('PRB') !== -1 && str.match(/PRB([A-Z][0-9]+)_/)
+    if (probe) {
+      this.sendCmd('PR', probe[1] + ':' + str.length)
+      return
+    }
+
     if (str === 'HAPTIC') {
       this.haptic()
       return
@@ -214,7 +220,8 @@ class BandTubeTransport {
       if (fid === this.frameRx.id && this.frameRx.count === this.frameRx.total && this.frameRx.total > 0) {
         this.writeFrame(fid, this.frameRx.chunks.join(''))
       } else {
-        this.sendCmd('FA', fid)
+        const got = fid === this.frameRx.id ? this.frameRx.count + '/' + this.frameRx.total : 'no-FS'
+        this.sendCmd('FN', fid + ':' + got)
       }
       return
     }
