@@ -68,7 +68,7 @@ export default {
     this._t().keepScreenOn(true)
     this.syncLocal()
     const now = Date.now()
-    if (!this._lastFeedReq || now - this._lastFeedReq > 4000) {
+    if (!this._lastFeedReq || now - this._lastFeedReq > 5000) {
       this._lastFeedReq = now
       this._t().sendCmd('GET_FEED')
     }
@@ -101,6 +101,7 @@ export default {
   openShorts() {
     this._t().haptic()
     this._t().frameUri = '/common/img/thumb_placeholder.jpg'
+    this._t().details = { desc: '', views: '', likes: 'Like', comments: [] }
     router.push({ uri: '/pages/shorts' })
   },
   openVideo(idxOrEvt) {
@@ -128,6 +129,7 @@ export default {
       duration: 0,
       demo: false
     }
+    this._t().details = { desc: '', views: '', likes: 'Like', comments: [] }
     this._t().frameUri = item.thumb || '/common/img/thumb_placeholder.jpg'
     if (item.id) {
       this._t().sendCmd('OPEN', item.id)

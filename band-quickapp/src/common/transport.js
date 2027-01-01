@@ -1,10 +1,8 @@
 import interconnect from '@system.interconnect'
 import file from '@system.file'
 import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
 import { decodeBase64 } from './base64'
-
-let brightness = null
-try { brightness = require('@system.brightness') } catch (e) {}
 
 const DEFAULT_DEMO_FEED = [
   {
@@ -22,7 +20,6 @@ class BandTubeTransport {
     this.conn = null
     this.connected = false
     this.listeners = []
-    this._screenKept = false
     this.feed = DEFAULT_DEMO_FEED.slice()
     this.nowPlaying = {
       id: '',
@@ -53,18 +50,10 @@ class BandTubeTransport {
     this.frameSeq = 0
     this.thumbSeq = 0
     this.recentFrameUris = []
+    this.writingFrame = false
     this.thumbUriByIdx = {}
     this.frameRx = { id: null, total: 0, chunks: [], count: 0 }
     this.thumbRx = { idx: -1, total: 0, chunks: [], count: 0 }
-  }
-
-  keepScreenOn(on) {
-    const want = !!on
-    if (!brightness || this._screenKept === want) return
-    this._screenKept = want
-    try {
-      brightness.setKeepScreenOn({ keepScreenOn: want })
-    } catch (e) {}
   }
 
   init() {
@@ -125,12 +114,8 @@ class BandTubeTransport {
   }
 
   destroy() {
-    this.keepScreenOn(false)
     this.listeners = []
-    while (this.recentFrameUris.length > 0) {
-      const old = this.recentFrameUris.shift()
-      try { file.delete({ uri: old, success: () => {}, fail: () => {} }) } catch (e) {}
-    }
+    this.clearFrames()
   }
 
   subscribe(fn) {
@@ -149,6 +134,19 @@ class BandTubeTransport {
 
   haptic() {
     try { vibrator.vibrate({ mode: 'short' }) } catch (e) {}
+  }
+
+  keepScreenOn(on) {
+    try { brightness.setKeepScreenOn({ keepScreenOn: !!on }) } catch (e) {}
+  }
+
+  clearFrames() {
+    while (this.recentFrameUris.length > 0) {
+      const old = this.recentFrameUris.shift()
+      if (old && old !== this.frameUri) {
+        try { file.delete({ uri: old, success: () => {}, fail: () => {} }) } catch (e) {}
+      }
+    }
   }
 
   sendCmd(cmd, arg) {
@@ -174,7 +172,6 @@ class BandTubeTransport {
       return
     }
 
-    // Stream v2 single-message video frame: V|<fid>|<b64>
     if (str.startsWith('V|')) {
       const p2 = str.indexOf('|', 2)
       if (p2 > 2) {
@@ -183,7 +180,6 @@ class BandTubeTransport {
       return
     }
 
-    // Stream v2 single-message thumbnail: T|<idx>|<b64>
     if (str.startsWith('T|')) {
       const p2 = str.indexOf('|', 2)
       if (p2 > 2) {
@@ -193,7 +189,6 @@ class BandTubeTransport {
       return
     }
 
-    // Legacy chunked frame fallback
     if (str.startsWith('FS|')) {
       const parts = str.split('|')
       const total = parseInt(parts[2], 10) || 0
@@ -224,7 +219,6 @@ class BandTubeTransport {
       return
     }
 
-    // Legacy chunked thumbnail fallback
     if (str.startsWith('TS|')) {
       const parts = str.split('|')
       const idx = parseInt(parts[1], 10) || 0
@@ -344,6 +338,11 @@ class BandTubeTransport {
   }
 
   writeFrame(fid, b64) {
+    if (this.writingFrame) {
+      this.sendCmd('FA', fid)
+      return
+    }
+    this.writingFrame = true
     try {
       const bytes = decodeBase64(b64)
       const seq = ++this.frameSeq
@@ -352,22 +351,27 @@ class BandTubeTransport {
         uri,
         buffer: bytes,
         success: () => {
+          this.writingFrame = false
           this.frameUri = uri
           this.emit('frame', uri)
           this.recentFrameUris.push(uri)
-          while (this.recentFrameUris.length > 2) {
+          while (this.recentFrameUris.length > 1) {
             const oldUri = this.recentFrameUris.shift()
             if (oldUri && oldUri !== uri) {
-              try { file.delete({ uri: oldUri, success: () => {}, fail: () => {} }) } catch (e) {}
+              setTimeout(() => {
+                try { file.delete({ uri: oldUri, success: () => {}, fail: () => {} }) } catch (e) {}
+              }, 60)
             }
           }
           this.sendCmd('FA', fid)
         },
         fail: () => {
+          this.writingFrame = false
           this.sendCmd('FA', fid)
         }
       })
     } catch (e) {
+      this.writingFrame = false
       this.sendCmd('FA', fid)
     }
   }

@@ -10,7 +10,7 @@
           </div>
           <text class="fs-time">{{timeStr}}</text>
           <div class="hud-btn" onclick="rotateFs">
-            <text class="rot-lbl">90</text>
+            <text class="seek-lbl">180</text>
           </div>
         </div>
         <div class="fs-center">
@@ -56,7 +56,7 @@
             <text class="p-time">{{timeStr}}</text>
           </div>
         </div>
-        <!-- Always-visible YouTube red progress bar (absolute so it never squishes video-img) -->
+        <!-- Always-visible YouTube red progress bar -->
         <div class="prog-bg">
           <div class="prog-fill" style="width: {{progPx}}px;"></div>
         </div>
@@ -171,17 +171,15 @@ function getT(vm) {
   return t
 }
 
+function stopEvt(evt) {
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation()
+}
+
 function fmtTime(sec) {
   const s = Math.max(0, Math.floor(sec || 0))
   const m = Math.floor(s / 60)
   const r = s % 60
   return m + ':' + (r < 10 ? '0' + r : r)
-}
-
-function stopEvt(evt) {
-  if (evt && typeof evt.stopPropagation === 'function') {
-    try { evt.stopPropagation() } catch (e) {}
-  }
 }
 
 export default {
@@ -242,6 +240,7 @@ export default {
   onHide() {
     this._t().keepScreenOn(false)
     this._t().sendCmd('STOP_STREAM')
+    this._t().clearFrames()
   },
   onDestroy() {
     this._t().keepScreenOn(false)
@@ -249,6 +248,7 @@ export default {
     if (this._unsub) this._unsub()
     this._t().sendCmd('FULLSCREEN', '0')
     this._t().sendCmd('STOP_STREAM')
+    this._t().clearFrames()
   },
   syncNow() {
     const np = this._t().nowPlaying
@@ -379,7 +379,7 @@ export default {
     this._t().haptic()
     this.showDesc = false
     this.showComments = true
-    this._t().sendCmd('GET_DETAILS')
+    if (this.comments.length === 0) this._t().sendCmd('GET_DETAILS')
   },
   closeSheets() {
     this._t().haptic()
@@ -434,8 +434,8 @@ export default {
 }
 .player-box {
   width: 212px;
-  height: 122px;
-  margin-top: 38px;
+  height: 123px;
+  margin-top: 52px;
   background-color: #111114;
   flex-direction: column;
   position: relative;
@@ -450,26 +450,29 @@ export default {
   left: 0px;
   top: 0px;
   width: 212px;
-  height: 119px;
+  height: 120px;
   background-color: rgba(0, 0, 0, 0.45);
   flex-direction: column;
   justify-content: space-between;
-  padding: 6px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-left: 14px;
+  padding-right: 14px;
 }
 .p-top-row {
-  width: 200px;
+  width: 184px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
 }
 .p-mid-row {
-  width: 200px;
+  width: 184px;
   flex-direction: row;
   justify-content: center;
   align-items: center;
 }
 .p-bot-row {
-  width: 200px;
+  width: 184px;
   flex-direction: row;
   justify-content: flex-start;
 }
@@ -524,7 +527,7 @@ export default {
 }
 .watch-scroll {
   width: 212px;
-  height: 360px;
+  height: 345px;
   flex-direction: column;
   padding-left: 10px;
   padding-right: 10px;
@@ -819,10 +822,13 @@ export default {
   background-color: rgba(0, 0, 0, 0.35);
   flex-direction: column;
   justify-content: space-between;
-  padding: 28px 12px;
+  padding-top: 52px;
+  padding-bottom: 52px;
+  padding-left: 14px;
+  padding-right: 14px;
 }
 .fs-top {
-  width: 188px;
+  width: 184px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
@@ -832,13 +838,8 @@ export default {
   font-size: 11px;
   font-weight: bold;
 }
-.rot-lbl {
-  color: #FFFFFF;
-  font-size: 10px;
-  font-weight: bold;
-}
 .fs-center {
-  width: 188px;
+  width: 184px;
   flex-direction: row;
   justify-content: space-around;
   align-items: center;

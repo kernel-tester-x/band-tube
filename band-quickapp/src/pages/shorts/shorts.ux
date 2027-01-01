@@ -83,9 +83,7 @@ function getT(vm) {
 }
 
 function stopEvt(evt) {
-  if (evt && typeof evt.stopPropagation === 'function') {
-    try { evt.stopPropagation() } catch (e) {}
-  }
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation()
 }
 
 export default {
@@ -131,11 +129,13 @@ export default {
   onHide() {
     this._t().keepScreenOn(false)
     this._t().sendCmd('STOP_STREAM')
+    this._t().clearFrames()
   },
   onDestroy() {
     this._t().keepScreenOn(false)
     if (this._unsub) this._unsub()
     this._t().sendCmd('STOP_STREAM')
+    this._t().clearFrames()
   },
   syncShort() {
     const s = this._t().shortState || {}
@@ -159,7 +159,8 @@ export default {
       this.goBack()
     }
   },
-  togglePlay() {
+  togglePlay(evt) {
+    stopEvt(evt)
     this._t().haptic()
     this.play = !this.play
     this._t().sendCmd('PLAY_PAUSE')
@@ -168,16 +169,16 @@ export default {
     stopEvt(evt)
     this._t().haptic()
     this.disliked = false
-    this.play = true
-    this.title = 'Loading next Short...'
+    this.comments = []
+    this._t().details = { desc: '', views: '', likes: 'Like', comments: [] }
     this._t().sendCmd('SHORTS_NEXT')
   },
   prevShort(evt) {
     stopEvt(evt)
     this._t().haptic()
     this.disliked = false
-    this.play = true
-    this.title = 'Loading previous Short...'
+    this.comments = []
+    this._t().details = { desc: '', views: '', likes: 'Like', comments: [] }
     this._t().sendCmd('SHORTS_PREV')
   },
   tapLike(evt) {
@@ -209,7 +210,7 @@ export default {
     stopEvt(evt)
     this._t().haptic()
     this.showComments = true
-    this._t().sendCmd('GET_DETAILS')
+    if (this.comments.length === 0) this._t().sendCmd('GET_DETAILS')
   },
   closeComments(evt) {
     stopEvt(evt)
@@ -230,21 +231,23 @@ export default {
   width: 212px;
   height: 520px;
   background-color: #000000;
+  justify-content: center;
+  align-items: center;
   position: relative;
 }
 .short-bg {
   width: 212px;
-  height: 520px;
+  height: 376px;
   object-fit: cover;
 }
 .top-bar {
   position: absolute;
   left: 0px;
-  top: 26px;
+  top: 52px;
   width: 212px;
   height: 32px;
-  padding-left: 12px;
-  padding-right: 12px;
+  padding-left: 16px;
+  padding-right: 16px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
@@ -280,7 +283,7 @@ export default {
 .right-rail {
   position: absolute;
   right: 8px;
-  bottom: 112px;
+  bottom: 118px;
   width: 42px;
   flex-direction: column;
   align-items: center;
@@ -310,16 +313,16 @@ export default {
 }
 .bottom-info {
   position: absolute;
-  left: 12px;
-  bottom: 48px;
+  left: 10px;
+  bottom: 54px;
   width: 148px;
   padding: 6px;
   border-radius: 10px;
-  background-color: rgba(0, 0, 0, 0.45);
+  background-color: rgba(0, 0, 0, 0.55);
   flex-direction: column;
 }
 .ch-line {
-  width: 136px;
+  width: 152px;
   flex-direction: row;
   align-items: center;
   margin-bottom: 4px;
@@ -328,15 +331,15 @@ export default {
   color: #FFFFFF;
   font-size: 11px;
   font-weight: bold;
-  max-width: 74px;
+  max-width: 86px;
   lines: 1;
   text-overflow: ellipsis;
 }
 .sub-pill {
   height: 20px;
-  padding-left: 7px;
-  padding-right: 7px;
-  margin-left: 5px;
+  padding-left: 8px;
+  padding-right: 8px;
+  margin-left: 6px;
   border-radius: 10px;
   background-color: #FFFFFF;
   justify-content: center;
@@ -354,7 +357,7 @@ export default {
   color: #FFFFFF;
 }
 .caption {
-  width: 136px;
+  width: 152px;
   color: #FFFFFF;
   font-size: 11px;
   lines: 2;
